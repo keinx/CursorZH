@@ -1,0 +1,26 @@
+# Build artifacts
+dist/
+*.exe
+!tools/**/*.exe
+*.dmg
+*.app/
+*.app.zip
+SHA256SUMS.txt
+
+# Local config & runtime debug files
+cursor-zh.json
+/dict_zh_cn.json
+dict_zh_cn.base.json
+debug.log
+plugin_cache_zh.json
+*.tmp
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local AI agent rules & skills
+.agents/
+AGENTS.md
