@@ -7,6 +7,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 )
 
@@ -16,6 +19,7 @@ func main() {
 	sysoPath := flag.String("syso", "", "Output Windows amd64 .syso resource file")
 	pngPath := flag.String("png", "", "Output largest PNG image extracted from .ico")
 	icnsPath := flag.String("icns", "", "Output Apple .icns icon file built from PNG frames inside .ico")
+	compact := flag.Bool("compact", false, "Rewrite -ico in place: keep the first frame per size and re-encode 32-bit BMP frames as PNG")
 	flag.Parse()
 
 	if *extractExe != "" {
@@ -26,6 +30,17 @@ func main() {
 			fatal(err)
 		}
 		fmt.Printf("Extracted icon to %s\n", *icoPath)
+	}
+
+	if *compact {
+		if *icoPath == "" {
+			fatal(errors.New("-ico is required with -compact"))
+		}
+		before, after, err := compactICO(*icoPath)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Compacted %s: %d -> %d bytes\n", *icoPath, before, after)
 	}
 
 	if *sysoPath != "" {
@@ -227,6 +242,120 @@ func extractIconFromPE(exePath, outICO string) error {
 	}
 
 	return os.WriteFile(outICO, out.Bytes(), 0o644)
+}
+
+// --- Part 1b: Compact .ico (dedupe sizes, re-encode 32-bit BMP frames as PNG) ---
+
+func compactICO(icoPath string) (before, after int, err error) {
+	ico, err := os.ReadFile(icoPath)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(ico) < 6 {
+		return 0, 0, errors.New("invalid .ico file")
+	}
+	count := int(binary.LittleEndian.Uint16(ico[4:6]))
+	if count == 0 || len(ico) < 6+count*16 {
+		return 0, 0, errors.New("invalid .ico directory")
+	}
+
+	type frame struct {
+		hdr  [12]byte
+		data []byte
+	}
+	var frames []frame
+	seen := make(map[[2]byte]bool)
+	for i := 0; i < count; i++ {
+		e := ico[6+i*16 : 6+(i+1)*16]
+		size := binary.LittleEndian.Uint32(e[8:12])
+		off := binary.LittleEndian.Uint32(e[12:16])
+		if int(off+size) > len(ico) {
+			return 0, 0, errors.New("icon payload out of bounds")
+		}
+		dim := [2]byte{e[0], e[1]}
+		if seen[dim] {
+			continue
+		}
+		seen[dim] = true
+
+		var f frame
+		copy(f.hdr[:], e[:12])
+		f.data = ico[off : off+size]
+		if pngData, ok := bmpFrameToPNG(f.data); ok && len(pngData) < len(f.data) {
+			f.data = pngData
+		}
+		binary.LittleEndian.PutUint32(f.hdr[8:12], uint32(len(f.data)))
+		frames = append(frames, f)
+	}
+
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(len(frames)))
+	dataOffset := uint32(6 + len(frames)*16)
+	for _, f := range frames {
+		out.Write(f.hdr[:])
+		_ = binary.Write(&out, binary.LittleEndian, dataOffset)
+		dataOffset += uint32(len(f.data))
+	}
+	for _, f := range frames {
+		out.Write(f.data)
+	}
+	if err := os.WriteFile(icoPath, out.Bytes(), 0o644); err != nil {
+		return 0, 0, err
+	}
+	return len(ico), out.Len(), nil
+}
+
+// bmpFrameToPNG decodes an uncompressed 32-bit ICO DIB frame (bottom-up BGRA + AND mask) into PNG.
+func bmpFrameToPNG(dib []byte) ([]byte, bool) {
+	if len(dib) < 40 || binary.LittleEndian.Uint32(dib[0:4]) != 40 {
+		return nil, false
+	}
+	w := int(int32(binary.LittleEndian.Uint32(dib[4:8])))
+	h := int(int32(binary.LittleEndian.Uint32(dib[8:12]))) / 2
+	bpp := binary.LittleEndian.Uint16(dib[14:16])
+	compression := binary.LittleEndian.Uint32(dib[16:20])
+	if w <= 0 || h <= 0 || bpp != 32 || compression != 0 {
+		return nil, false
+	}
+	pixels := dib[40:]
+	stride := w * 4
+	maskStride := ((w + 31) / 32) * 4
+	if len(pixels) < stride*h {
+		return nil, false
+	}
+	mask := pixels[stride*h:]
+	hasMask := len(mask) >= maskStride*h
+
+	hasAlpha := false
+	for i := 3; i < stride*h; i += 4 {
+		if pixels[i] != 0 {
+			hasAlpha = true
+			break
+		}
+	}
+
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		src := pixels[(h-1-y)*stride:]
+		for x := 0; x < w; x++ {
+			b, g, r, a := src[x*4], src[x*4+1], src[x*4+2], src[x*4+3]
+			if !hasAlpha {
+				a = 255
+				if hasMask && mask[(h-1-y)*maskStride+x/8]&(0x80>>(x%8)) != 0 {
+					a = 0
+				}
+			}
+			img.SetNRGBA(x, y, color.NRGBA{R: r, G: g, B: b, A: a})
+		}
+	}
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestCompression}
+	if err := enc.Encode(&buf, img); err != nil {
+		return nil, false
+	}
+	return buf.Bytes(), true
 }
 
 // --- Part 2: Build Windows amd64 COFF .syso directly from .ico ---

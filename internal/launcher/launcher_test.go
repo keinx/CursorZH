@@ -21,6 +21,33 @@ func TestBuildLaunchArgs(t *testing.T) {
 	}
 }
 
+func TestIsLocalizedInstanceRunning(t *testing.T) {
+	dir := t.TempDir()
+	running := []uint32{100, 4242, 9000}
+
+	if IsLocalizedInstanceRunning(dir, running) {
+		t.Fatal("missing marker should not be treated as localized")
+	}
+
+	marker := filepath.Join(dir, "active.json")
+	if err := os.WriteFile(marker, []byte(`{"pid":4242}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !IsLocalizedInstanceRunning(dir, running) {
+		t.Fatal("marker PID among running PIDs should be treated as localized")
+	}
+	if IsLocalizedInstanceRunning(dir, []uint32{100, 9000}) {
+		t.Fatal("stale marker PID should not be treated as localized")
+	}
+
+	if err := os.WriteFile(marker, []byte(`{"pid":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if IsLocalizedInstanceRunning(dir, running) {
+		t.Fatal("corrupted marker should not be treated as localized")
+	}
+}
+
 func TestSyncRuntimeFilesAndExternalOverride(t *testing.T) {
 	dir := t.TempDir()
 	rtDir := filepath.Join(dir, "runtime")
@@ -84,7 +111,7 @@ func TestEnsureLanguagePackRegistered(t *testing.T) {
 	}
 
 	// 1. Fresh registration creates languagepacks.json with zh-cn entry.
-	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "3.32.10"); err != nil {
+	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "", "3.32.10"); err != nil {
 		t.Fatalf("EnsureLanguagePackRegistered failed: %v", err)
 	}
 	lpPath := filepath.Join(cursorDataDir, "languagepacks.json")
@@ -123,7 +150,7 @@ func TestEnsureLanguagePackRegistered(t *testing.T) {
 	if err := os.WriteFile(lpPath, msBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "3.32.10"); err != nil {
+	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "", "3.32.10"); err != nil {
 		t.Fatalf("EnsureLanguagePackRegistered with existing ms pack failed: %v", err)
 	}
 	raw2, _ := os.ReadFile(lpPath)
@@ -146,7 +173,7 @@ func TestEnsureLanguagePackRegistered(t *testing.T) {
 
 	// 4. UnregisterLanguagePack MUST remove CursorZH's own zh-cn entry.
 	_ = os.Remove(lpPath)
-	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "3.32.10"); err != nil {
+	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "", "3.32.10"); err != nil {
 		t.Fatalf("re-register failed: %v", err)
 	}
 	if err := UnregisterLanguagePack(cursorDataDir); err != nil {
@@ -167,8 +194,8 @@ func TestBuildMergedDictFastPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncRuntimeFiles fast path failed: %v", err)
 	}
-	if paths.DictVersion != "3.32.24.0" {
-		t.Fatalf("expected version 3.32.24.0, got %q", paths.DictVersion)
+	if paths.DictVersion != "3.32.24.1" {
+		t.Fatalf("expected version 3.32.24.1, got %q", paths.DictVersion)
 	}
 }
 
@@ -197,8 +224,8 @@ func TestBuildMergedDictDeduplicatesPatternsAndSelectors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildMergedDict failed: %v", err)
 	}
-	if ver != "3.32.24.0" {
-		t.Fatalf("expected version 3.32.24.0, got %q", ver)
+	if ver != "3.32.24.1" {
+		t.Fatalf("expected version 3.32.24.1, got %q", ver)
 	}
 	var merged Dictionary
 	if err := json.Unmarshal(mergedBytes, &merged); err != nil {
@@ -326,7 +353,7 @@ func TestEnsureLanguagePackRegisteredPreservesCorruptAndBOMFile(t *testing.T) {
 	if err := os.WriteFile(lpPath, []byte(corrupt), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "3.32.10"); err == nil {
+	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "", "3.32.10"); err == nil {
 		t.Fatalf("expected error on corrupt languagepacks.json, got nil")
 	}
 	afterCorrupt, _ := os.ReadFile(lpPath)
@@ -339,7 +366,7 @@ func TestEnsureLanguagePackRegisteredPreservesCorruptAndBOMFile(t *testing.T) {
 	if err := os.WriteFile(lpPath, []byte(bomJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "3.32.10"); err != nil {
+	if err := EnsureLanguagePackRegistered(cursorDataDir, packPath, "", "3.32.10"); err != nil {
 		t.Fatalf("EnsureLanguagePackRegistered failed on UTF-8 BOM JSON: %v", err)
 	}
 	raw, _ := os.ReadFile(lpPath)

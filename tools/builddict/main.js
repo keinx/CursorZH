@@ -1527,7 +1527,7 @@ function main() {
   }
 
   const dict = {
-    version: '3.32.24.0',
+    version: '3.32.24.1',
     menus: normMenus,
     exact: sortedExact,
     attributes: dedupedAttrs,

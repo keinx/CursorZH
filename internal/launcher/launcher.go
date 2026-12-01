@@ -2,10 +2,10 @@ package launcher
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,13 +74,12 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
 	}
 
-	packSum := sha256.Sum256(assets.VscodeLangPackJSON)
 	paths := RuntimePaths{
 		HookPath:           filepath.Join(runtimeDir, "cursorzh_hook.js"),
 		RendererPath:       filepath.Join(runtimeDir, "renderer_i18n.js"),
 		DictPath:           filepath.Join(runtimeDir, "dict_zh_cn.json"),
 		VscodeLangPackPath: filepath.Join(langPackDir, "vscode_zh_cn.json"),
-		VscodeLangPackHash: hex.EncodeToString(packSum[:8]),
+		VscodeLangPackHash: langPackHash(assets.VscodeLangPackJSON),
 		DictVersion:        version,
 	}
 
@@ -99,17 +98,18 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 	return paths, nil
 }
 
+// langPackHash returns the change-detection hash Cursor stores for a language pack (not security-sensitive).
+func langPackHash(b []byte) string {
+	h := fnv.New64a()
+	_, _ = h.Write(b)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // EnsureLanguagePackRegistered registers CursorZH's embedded Simplified Chinese language pack
 // in Cursor's user-data languagepacks.json without modifying Cursor's installation directory or argv.json.
 // If the user already has a valid third-party zh-cn language pack (e.g. Microsoft's official pack),
-// it is preserved untouched.
-func EnsureLanguagePackRegistered(cursorUserDataDir, vscodePackPath, version string) error {
-	return EnsureLanguagePackRegisteredWithHash(cursorUserDataDir, vscodePackPath, "", version)
-}
-
-// EnsureLanguagePackRegisteredWithHash registers CursorZH's language pack using a precomputed hash
-// when available, avoiding a redundant disk read of vscode_zh_cn.json during normal startup.
-func EnsureLanguagePackRegisteredWithHash(cursorUserDataDir, vscodePackPath, packHash, version string) error {
+// it is preserved untouched. An empty packHash is computed from vscodePackPath.
+func EnsureLanguagePackRegistered(cursorUserDataDir, vscodePackPath, packHash, version string) error {
 	if cursorUserDataDir == "" || vscodePackPath == "" {
 		return nil
 	}
@@ -118,11 +118,10 @@ func EnsureLanguagePackRegisteredWithHash(cursorUserDataDir, vscodePackPath, pac
 		if err != nil {
 			return fmt.Errorf("read vscode language pack: %w", err)
 		}
-		sum := sha256.Sum256(packBytes)
-		packHash = hex.EncodeToString(sum[:8])
+		packHash = langPackHash(packBytes)
 	}
 	if version == "" {
-		version = "3.32.24.0"
+		version = "3.32.24.1"
 	}
 
 	if err := os.MkdirAll(cursorUserDataDir, 0o755); err != nil {
@@ -471,6 +470,27 @@ func writeIfChanged(path string, content []byte) error {
 		return err
 	}
 	return nil
+}
+
+// IsLocalizedInstanceRunning reports whether one of the running Cursor PIDs is the localized
+// main process recorded by cursorzh_hook.js in runtimeDir/active.json.
+func IsLocalizedInstanceRunning(runtimeDir string, pids []uint32) bool {
+	data, err := os.ReadFile(filepath.Join(runtimeDir, "active.json"))
+	if err != nil {
+		return false
+	}
+	var marker struct {
+		PID uint32 `json:"pid"`
+	}
+	if json.Unmarshal(data, &marker) != nil || marker.PID == 0 {
+		return false
+	}
+	for _, pid := range pids {
+		if pid == marker.PID {
+			return true
+		}
+	}
+	return false
 }
 
 // HasLocaleArg reports whether the caller already specified a --locale argument.

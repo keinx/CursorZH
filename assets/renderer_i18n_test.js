@@ -9,7 +9,7 @@ const dict = JSON.parse(fs.readFileSync(path.join(__dirname, 'dict_zh_cn.json'),
 const { translateString } = createTranslator(dict);
 
 // 1. Version & dictionary scale
-assert.strictEqual(dict.version, '3.32.24.0');
+assert.strictEqual(dict.version, '3.32.24.1');
 assert.ok(Object.keys(dict.exact).length >= 5000, 'expected full source-derived dictionary (>= 5000 exact entries)');
 
 // 2. Top-level menu & IDE workbench core strings

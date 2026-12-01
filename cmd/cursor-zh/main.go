@@ -127,9 +127,9 @@ func main() {
 
 	runtimeDir := getRuntimeDir()
 
-	// Handle Cursor single-instance lock cleanly.
+	// Handle Cursor single-instance lock cleanly. An already-localized instance just receives the forwarded args.
 	procName := locator.TargetProcessName()
-	if pids, err := proc.FindPIDsByName(procName); err == nil && len(pids) > 0 {
+	if pids, err := proc.FindPIDsByName(procName); err == nil && len(pids) > 0 && !launcher.IsLocalizedInstanceRunning(runtimeDir, pids) {
 		ok := winui.MessageBoxConfirm(appTitle,
 			"检测到 Cursor 正在运行。\n\n"+
 				"由于 Cursor 为单实例应用，需要关闭当前实例并重新以汉化模式启动。\n"+
@@ -137,7 +137,15 @@ func main() {
 		if !ok {
 			return
 		}
-		_ = proc.CloseAndWait(procName, 10*time.Second)
+		if exited, _ := proc.CloseAndWait(procName, 10*time.Second); !exited {
+			force := winui.MessageBoxConfirm(appTitle,
+				"Cursor 未能在 10 秒内退出，可能正在等待你处理未保存的更改。\n\n"+
+					"是否强制关闭？（未保存的内容可能丢失）")
+			if !force {
+				return
+			}
+			_ = proc.ForceKill(procName)
+		}
 	}
 
 	externalDict := filepath.Join(userDataDir, "dict_zh_cn.json")
@@ -148,7 +156,7 @@ func main() {
 	}
 
 	// Also register official-format Simplified Chinese language pack for IDE mode NLS.
-	_ = launcher.EnsureLanguagePackRegisteredWithHash(launcher.CursorUserDataDir(), rtPaths.VscodeLangPackPath, rtPaths.VscodeLangPackHash, rtPaths.DictVersion)
+	_ = launcher.EnsureLanguagePackRegistered(launcher.CursorUserDataDir(), rtPaths.VscodeLangPackPath, rtPaths.VscodeLangPackHash, rtPaths.DictVersion)
 
 	if err := launcher.Launch(exePath, passthroughArgs, rtPaths, debugMode); err != nil {
 		winui.MessageBoxError(appTitle, fmt.Sprintf("启动 Cursor 失败：%v", err))

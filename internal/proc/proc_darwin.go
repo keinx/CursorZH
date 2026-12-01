@@ -33,12 +33,15 @@ func FindPIDsByName(exeName string) ([]uint32, error) {
 	return pids, nil
 }
 
-// CloseAndWait gracefully quits the target macOS application, waits up to timeout,
-// and force-kills any remaining processes.
-func CloseAndWait(exeName string, timeout time.Duration) error {
+// CloseAndWait gracefully quits the target macOS application and waits up to timeout.
+// It never force-kills: exited is false when processes remain (e.g. an unsaved-changes prompt).
+func CloseAndWait(exeName string, timeout time.Duration) (exited bool, err error) {
 	pids, err := FindPIDsByName(exeName)
-	if err != nil || len(pids) == 0 {
-		return err
+	if err != nil {
+		return false, err
+	}
+	if len(pids) == 0 {
+		return true, nil
 	}
 
 	// Send SIGTERM directly so Electron exits gracefully without triggering macOS TCC Automation prompts.
@@ -50,14 +53,19 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	for time.Now().Before(deadline) {
 		remaining, _ := FindPIDsByName(exeName)
 		if len(remaining) == 0 {
-			return nil
+			return true, nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-
 	remaining, _ := FindPIDsByName(exeName)
-	if len(remaining) == 0 {
-		return nil
+	return len(remaining) == 0, nil
+}
+
+// ForceKill SIGKILLs all remaining processes with the given name and briefly waits for them to be reaped.
+func ForceKill(exeName string) error {
+	remaining, err := FindPIDsByName(exeName)
+	if err != nil || len(remaining) == 0 {
+		return err
 	}
 	for _, pid := range remaining {
 		_ = syscall.Kill(int(pid), syscall.SIGKILL)

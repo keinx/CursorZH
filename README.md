@@ -2,7 +2,7 @@
 
 轻量级、高性能、无侵入式的 **Cursor 桌面端（Windows / macOS）** 简体中文汉化启动器，同时覆盖 **IDE 模式（VS Code Workbench）** 与 **Agent 模式（Molten）**。
 
-> 当前内置词典适配版本：**Cursor `3.32.10`**（可在「关于 Cursor」弹窗中查看并点击 `汉化助手版本 3.32.24.0` 访问项目主页）。
+> 当前内置词典适配版本：**Cursor `3.32.24`**（可在「关于 Cursor」弹窗中查看并点击 `汉化助手版本 3.32.24.1` 访问项目主页）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -133,8 +133,8 @@ CursorZH (Go 启动器)
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行测试、构建全部 7 种产物并发布到 GitHub Release：
 
 ```bash
-git tag v3.32.24.0
-git push origin v3.32.24.0
+git tag v3.32.24.1
+git push origin v3.32.24.1
 ```
 
 ### 方式 B：在 macOS 上编译全部 6 种 macOS 产物
@@ -172,7 +172,7 @@ go build -ldflags="-s -w -H windowsgui" -o dist/CursorZH-windows-amd64.exe ./cmd
 
 - **版本号命名规则**：Cursor 汉化助手的版本号严格按照所兼容的 **Cursor 官方版本号** 命名。例如，当 Cursor 官方版本为 `3.32.10` 时，兼容该版本的汉化助手版本号为 **`3.32.10`** 或 **`3.32.10.*`**（如 `3.32.10.1`、`3.32.10.2`，用于在适配同一官方版本期间补充词条或优化功能）。
 - **更新版本号**：在 `tools/builddict/main.js` 中修改 `version` 并运行 `node tools/builddict/main.js` 重新生成 `assets/dict_zh_cn.json` 与 `assets/vscode_zh_cn.json`，同时同步 `assets/renderer_i18n.js`、`internal/launcher/launcher.go` 及单测中的默认版本号（该版本号会显示在「关于 Cursor」弹窗中，并自动写入 macOS `.app` 的 `Info.plist`）。
-- **重新提取图标**：如官方更换了应用图标，可重新提取并生成 Windows `.syso` 资源（macOS 的 `.icns` 会在打包时自动从 `assets/app.ico` 生成）：
+- **重新提取图标**：如官方更换了应用图标，可重新提取并生成 Windows `.syso` 资源（macOS 的 `.icns` 会在打包时自动从 `assets/app.ico` 生成）。`-compact` 会去掉重复尺寸并把 BMP 帧转为 PNG，以减小产物体积：
   ```powershell
-  go run ./tools/genicon -extract "$env:LOCALAPPDATA\Programs\cursor\Cursor.exe" -ico "assets\app.ico" -syso "cmd\cursor-zh\resource_windows_amd64.syso"
+  go run ./tools/genicon -extract "$env:LOCALAPPDATA\Programs\cursor\Cursor.exe" -ico "assets\app.ico" -compact -syso "cmd\cursor-zh\resource_windows_amd64.syso"
   ```

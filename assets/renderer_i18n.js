@@ -474,7 +474,7 @@
   window.__CURSORZH_MODE__ = mode;
 
   const debug = typeof __CURSORZH_DEBUG__ !== 'undefined' && __CURSORZH_DEBUG__;
-  const zhVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || '3.32.24.0';
+  const zhVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || '3.32.24.1';
 
   const sharedContentSkipSelectors = [
     '[data-message-kind="assistant"]',

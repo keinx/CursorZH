@@ -46,6 +46,7 @@
 
   const runtimeDir = dictPath ? path.dirname(dictPath) : '';
   const cachePath = runtimeDir ? path.join(runtimeDir, 'plugin_cache_zh.json') : '';
+  const activePath = runtimeDir ? path.join(runtimeDir, 'active.json') : '';
   const logFile = debug && runtimeDir ? path.join(runtimeDir, 'debug.log') : '';
 
   function logDebug(msg) {
@@ -192,6 +193,25 @@
       logDebug('Sync cache flush failed: ' + String(e));
       try { fs.unlinkSync(tmp); } catch (_) {}
     }
+  }
+
+  // Lets CursorZH skip the restart prompt when the running Cursor is already localized.
+  // Written on first window creation (never by a forwarding second instance, which opens no windows).
+  function markActiveInstance() {
+    if (!activePath) return;
+    try {
+      fs.writeFileSync(activePath, JSON.stringify({ pid: process.pid }), 'utf8');
+    } catch (e) {
+      logDebug('Write active marker failed: ' + String(e));
+    }
+  }
+
+  function clearActiveInstance() {
+    if (!activePath) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(activePath, 'utf8'));
+      if (parsed && parsed.pid === process.pid) fs.unlinkSync(activePath);
+    } catch (_) {}
   }
 
   // On-demand lightweight translation via Electron's net.fetch (inherits system proxy automatically).
@@ -636,7 +656,11 @@
     }
 
     if (app && typeof app.on === 'function') {
-      app.on('will-quit', flushCacheSync);
+      app.once('browser-window-created', markActiveInstance);
+      app.on('will-quit', () => {
+        flushCacheSync();
+        clearActiveInstance();
+      });
     }
 
     if (Menu && typeof Menu.buildFromTemplate === 'function') {

@@ -73,12 +73,15 @@ func FindPIDsByName(exeName string) ([]uint32, error) {
 	return pids, nil
 }
 
-// CloseAndWait gracefully closes top-level windows for the given PIDs, waits up to timeout,
-// and force-terminates any remaining processes.
-func CloseAndWait(exeName string, timeout time.Duration) error {
+// CloseAndWait gracefully closes top-level windows for the given PIDs and waits up to timeout.
+// It never force-terminates: exited is false when processes remain (e.g. an unsaved-changes prompt).
+func CloseAndWait(exeName string, timeout time.Duration) (exited bool, err error) {
 	pids, err := FindPIDsByName(exeName)
-	if err != nil || len(pids) == 0 {
-		return err
+	if err != nil {
+		return false, err
+	}
+	if len(pids) == 0 {
+		return true, nil
 	}
 
 	pidSet := make(map[uint32]struct{}, len(pids))
@@ -101,13 +104,20 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	for time.Now().Before(deadline) {
 		remaining, _ := FindPIDsByName(exeName)
 		if len(remaining) == 0 {
-			return nil
+			return true, nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-
-	// Force terminate all lingering processes in parallel, then wait and close handles.
 	remaining, _ := FindPIDsByName(exeName)
+	return len(remaining) == 0, nil
+}
+
+// ForceKill terminates all remaining processes with the given name, then waits and closes handles.
+func ForceKill(exeName string) error {
+	remaining, err := FindPIDsByName(exeName)
+	if err != nil {
+		return err
+	}
 	handles := make([]syscall.Handle, 0, len(remaining))
 	for _, pid := range remaining {
 		h, err := syscall.OpenProcess(processTerminate|processSync, false, pid)
