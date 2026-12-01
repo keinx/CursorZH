@@ -338,6 +338,9 @@ const curatedMenus = {
   "Run Without Debugging": "以非调试模式运行",
   "Stop Debugging": "停止调试",
   "Restart Debugging": "重启调试",
+  "Step Over": "单步跳过",
+  "Step Into": "单步调试",
+  "Step Out": "单步跳出",
   "Open Configurations": "打开配置",
   "Add Configuration...": "添加配置...",
   "Toggle Breakpoint": "切换断点",
@@ -1223,7 +1226,76 @@ const curatedExact = {
   "Submit with Ctrl + Enter": "使用 Ctrl + Enter 发送",
   "Submit with \u2318 + Enter": "使用 \u2318 + Enter 发送",
   "\u2318Enter submits chat, Enter inserts a newline, and primary actions move to \u2325\u2318Enter": "按 \u2318Enter 发送对话，按 Enter 换行，主要快捷操作移至 \u2325\u2318Enter",
-  "Open Agents Window on Startup": "启动时打开智能体窗口"
+  "Open Agents Window on Startup": "启动时打开智能体窗口",
+  "Commands that can run automatically": "可自动运行的命令",
+  "Add commands...": "添加命令...",
+  "Grok Build Private Inference": "Grok Build 隐私推理",
+  "Thanks for the feedback! The Grok Build team is on it.": "感谢你的反馈！Grok Build 团队正在跟进处理。",
+  "Replay Grok Build unboxing": "重播 Grok Build 新手引导",
+  "MCP tools that can run automatically. Format: 'server:tool', 'server:*' for all tools from a server, '*:tool' for a tool from any server, or *:* for all tools from all servers": "可自动运行的 MCP 工具。格式：'server:tool' 表示单个工具，'server:*' 表示某服务器的全部工具，'*:tool' 表示任意服务器的指定工具，或 *:* 表示所有服务器的全部工具",
+  "File paths and glob patterns agents can read without approval": "智能体无需审批即可读取的文件路径与通配符模式",
+  "File paths and glob patterns agents can read without approval.": "智能体无需审批即可读取的文件路径与通配符模式。",
+  "Cursor Tab (regional)": "Cursor 智能补全（区域）",
+  "Try the beta Agents Window before it reaches everyone. Switching restarts Cursor, or waits for Update while an agent or terminal is running.": "抢先体验测试版智能体窗口。切换后会重启 Cursor；若当前有智能体或终端正在运行，则会等待更新。",
+  "Attach": "附加",
+  "Browse": "浏览",
+  "Install Additional Debuggers...": "安装更多调试器...",
+  "Open SSH Configuration File...": "打开 SSH 配置文件...",
+  "Filter Extensions...": "筛选扩展...",
+  "Open New Search Editor": "打开新搜索编辑器",
+  "Clear Search Results": "清除搜索结果",
+  "View as Tree": "以树形视图查看",
+  "View as List": "以列表视图查看",
+  "Toggle Search Details": "切换搜索详细信息",
+  "Search only in Open Editors": "仅在打开的编辑器中搜索",
+  "Replace All (Submit Search to Enable)": "全部替换（提交搜索后启用）",
+  "Use Exclude Settings and Ignore Files": "使用排除设置与忽略文件",
+  "Clone a repository once the Git extension has activated": "Git 扩展激活后即可克隆仓库",
+  "Open Timeline": "打开时间线",
+  "Add Folder to Cursor Chat": "将目录添加到 Cursor 对话",
+  "Add Directory to Cursor Chat": "将目录添加到 Cursor 对话",
+  "Add File to Cursor Chat": "将文件添加到 Cursor 对话",
+  "Add File to New Cursor Chat": "将文件添加到新的 Cursor 对话",
+  "The folder currently open doesn't have a Git repository. You can initialize a repository which will enable source control features powered by Git.": "当前打开的文件夹没有 Git 仓库。你可以初始化一个仓库以启用由 Git 驱动的源代码管理功能。",
+  "You can directly publish this folder to a GitHub repository. Once published, you'll have access to source control features powered by Git and GitHub.": "你可以直接将此文件夹发布到 GitHub 仓库。发布后即可使用由 Git 和 GitHub 驱动的源代码管理功能。",
+  "Publish to GitHub": "发布到 GitHub",
+  "Voice Input": "语音输入",
+  "Automatically jump to the next diff when accepting changes with Ctrl+Y": "使用 Ctrl+Y 接受更改时自动跳转到下一处差异",
+  "Automatically jump to the next diff when accepting changes with \u2318Y": "使用 \u2318Y 接受更改时自动跳转到下一处差异",
+  "Open a Git repository": "打开 Git 仓库",
+  "Background agents only work in folders with a git repository. Please open a folder that contains a git repository to use this feature.": "后台智能体仅在包含 Git 仓库的文件夹中可用。请打开包含 Git 仓库的文件夹以使用此功能。",
+  "Files to exclude from indexing in addition to .gitignore.": "除 .gitignore 外需要从索引中排除的文件。",
+  "Split Editor Down": "向下拆分编辑器",
+  "Split Editor Up": "向上拆分编辑器",
+  "Split Editor Left": "向左拆分编辑器",
+  "Split Editor Right": "向右拆分编辑器",
+  "No new notifications": "没有新通知",
+  "Maximize Chat": "最大化对话",
+  "Add Folder": "添加文件夹",
+  "Step Over": "单步跳过",
+  "Step Into": "单步调试",
+  "Step Out": "单步跳出",
+  "Symbolic Link": "符号链接",
+  "Add to Chat": "添加到对话",
+  "Render Characters": "渲染字符",
+  "Vertical size": "垂直大小",
+  "Slider": "滑块",
+  "Configure Keybinding": "配置快捷键",
+  "Find vulnerabilities": "发现安全漏洞",
+  "Assign PR reviewers": "分配 PR 审查者",
+  "Assign reviewers based on code changes and auto-approve low-risk PRs": "根据代码更改分配审查者并自动批准低风险 PR",
+  "Add test coverage": "补充测试覆盖率",
+  "Review recent changes and add tests for high-risk logic that lacks adequate coverage": "审查近期更改并为缺乏充分测试覆盖的高风险逻辑补充测试",
+  "Autofix PR review comments": "自动修复 PR 审查评论",
+  "Take a first pass at addressing inline review comments on PR diffs": "优先自动处理 PR 差异中的行内审查评论",
+  "Find critical bugs": "发现严重缺陷",
+  "Analyze recent commits for high-severity correctness bugs and submit safe fixes": "分析近期提交中的高严重度正确性缺陷并提交安全修复",
+  "Monitor engineering invariants": "监控工程不变量",
+  "Re-check critical repository invariants on a schedule and alert only when a rule regresses": "按计划复查仓库关键不变量，仅在规则发生回退时发出告警",
+  "Remediate dependency vulnerabilities": "修复依赖项安全漏洞",
+  "Scan codebase for vulnerabilities": "扫描代码库安全漏洞",
+  "Review the full repository on a schedule and alert on validated high-impact security issues": "按计划审查整个代码库，并对已验证的高影响安全问题发出告警",
+  "Atlassian plugin for Cursor with MCP and skills for Jira, Confluence, triage, backlogs, status reports, and more.": "适用于 Cursor 的 Atlassian 插件，内置面向 Jira、Confluence、问题分流、待办事项和状态报告的 MCP 与技能。"
 };
 
 const curatedAttributes = {
@@ -1294,12 +1366,13 @@ const patterns = [
   { "regex": "^(\\d+)w$", "replace": "$1周" },
   { "regex": "^(\\d+)mo$", "replace": "$1个月" },
   { "regex": "\\s*\\((\\d+)\\s*days?\\s+ago\\)$", "replace": "（$1 天前）", "allowMixedCJK": true },
-  { "regex": "\\s*\\((\\d+)\\s*hours?\\s+ago\\)$", "replace": "（$1 小时前）", "allowMixedCJK": true },
-  { "regex": "\\s*\\((\\d+)\\s*minutes?\\s+ago\\)$", "replace": "（$1 分钟前）", "allowMixedCJK": true },
-  { "regex": "\\s*\\((\\d+)\\s*weeks?\\s+ago\\)$", "replace": "（$1 周前）", "allowMixedCJK": true },
-  { "regex": "\\s*\\((\\d+)\\s*months?\\s+ago\\)$", "replace": "（$1 个月前）", "allowMixedCJK": true },
-  { "regex": "\\s*\\((\\d+)\\s*years?\\s+ago\\)$", "replace": "（$1 年前）", "allowMixedCJK": true },
-  { "regex": "^来自\\s+the\\s+Cursor\\s+插件市场$", "replace": "来自 Cursor 插件市场", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:hours?|hrs?)\\s+ago\\)$", "replace": "（$1 小时前）", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:minutes?|mins?)\\s+ago\\)$", "replace": "（$1 分钟前）", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:seconds?|secs?)\\s+ago\\)$", "replace": "（$1 秒前）", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:weeks?|wks?)\\s+ago\\)$", "replace": "（$1 周前）", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:months?|mos?)\\s+ago\\)$", "replace": "（$1 个月前）", "allowMixedCJK": true },
+  { "regex": "\\s*\\((\\d+)\\s*(?:years?|yrs?)\\s+ago\\)$", "replace": "（$1 年前）", "allowMixedCJK": true },
+  { "regex": "^来自\\s+the\\s+(Cursor|Grok Build)\\s+插件市场$", "replace": "来自 $1 插件市场", "allowMixedCJK": true },
   { "regex": "^启用\\s+local self-hosted workers$", "replace": "启用本地自托管工作节点", "allowMixedCJK": true },
   { "regex": "^Usage limits reset on (.+?) \\((\\d+) days? left\\)$", "replace": "用量限额将于 $1 重置（剩余 $2 天）", "allowMixedCJK": true },
   { "regex": "^Usage limits reset on (.+)$", "replace": "用量限额将于 $1 重置", "allowMixedCJK": true },
@@ -1338,12 +1411,16 @@ const patterns = [
   { "regex": "^(\\d+) warnings?$", "replace": "$1 个警告" },
   { "regex": "^(\\d+) selected$", "replace": "已选择 $1 项" },
   { "regex": "^(\\d+) Settings Found$", "replace": "找到 $1 项设置" },
-  { "regex": "^(\\d+)\\s*seconds? ago$", "replace": "$1 秒前" },
-  { "regex": "^(\\d+)\\s*minutes? ago$", "replace": "$1 分钟前" },
-  { "regex": "^(\\d+)\\s*hours? ago$", "replace": "$1 小时前" },
+  { "regex": "^(\\d+)\\s*(?:seconds?|secs?) ago$", "replace": "$1 秒前" },
+  { "regex": "^(\\d+)\\s*(?:minutes?|mins?) ago$", "replace": "$1 分钟前" },
+  { "regex": "^(\\d+)\\s*(?:hours?|hrs?) ago$", "replace": "$1 小时前" },
   { "regex": "^(\\d+)\\s*days? ago$", "replace": "$1 天前" },
-  { "regex": "^(\\d+)\\s*weeks? ago$", "replace": "$1 周前" },
-  { "regex": "^(\\d+)\\s*months? ago$", "replace": "$1 个月前" },
+  { "regex": "^(\\d+)\\s*(?:weeks?|wks?) ago$", "replace": "$1 周前" },
+  { "regex": "^(\\d+)\\s*(?:months?|mos?) ago$", "replace": "$1 个月前" },
+  { "regex": "^(\\d+)\\s*(?:years?|yrs?) ago$", "replace": "$1 年前" },
+  { "regex": "^Restoring (\\d+) of (\\d+)$", "replace": "正在恢复 $1 / $2" },
+  { "regex": "^Syncing (\\d+) of (\\d+)$", "replace": "正在同步 $1 / $2" },
+  { "regex": "^Importing (\\d+) of (\\d+)$", "replace": "正在导入 $1 / $2" },
   { "regex": "^(\\d+)%\\s+left$", "replace": "剩余 $1%" },
   { "regex": "^(\\d+)%\\s+used$", "replace": "已使用 $1%" },
   { "regex": "^Resets in (\\d+)d\\s*(\\d+)h$", "replace": "距重置还有 $1 天 $2 小时" },
@@ -1370,7 +1447,17 @@ const patterns = [
   { "regex": "^View (\\d+) files?$", "replace": "查看 $1 个文件" },
   { "regex": "^Ln (\\d+), Col (\\d+)$", "replace": "行 $1，列 $2" },
   { "regex": "^Spaces: (\\d+)$", "replace": "空格：$1" },
-  { "regex": "^Tab Size: (\\d+)$", "replace": "制表符长度：$1" }
+  { "regex": "^Tab Size: (\\d+)$", "replace": "制表符长度：$1" },
+  { "regex": "^Voice Input\\s*\\(([^)]+)\\)$", "replace": "语音输入（$1）" },
+  { "regex": "^((?:Grok|Claude|GPT|Gemini|o\\d|Composer|Auto)[^()\\n]{0,40})\\s+Low$", "replace": "$1 低" },
+  { "regex": "^((?:Grok|Claude|GPT|Gemini|o\\d|Composer|Auto)[^()\\n]{0,40})\\s+Medium$", "replace": "$1 中" },
+  { "regex": "^((?:Grok|Claude|GPT|Gemini|o\\d|Composer|Auto)[^()\\n]{0,40})\\s+High$", "replace": "$1 高" },
+  { "regex": "^((?:Grok|Claude|GPT|Gemini|o\\d|Composer|Auto)[^()\\n]{0,40})\\s+Extra High$", "replace": "$1 超高" },
+  { "regex": "^((?:Grok|Claude|GPT|Gemini|o\\d|Composer|Auto)[^()\\n]{0,40})\\s+Max$", "replace": "$1 最高" },
+  { "regex": "^将目录添加到 (Grok Build|Cursor) Chat$", "replace": "将目录添加到 $1 对话", "allowMixedCJK": true },
+  { "regex": "^将文件添加到 Grok 构建聊天$", "replace": "将文件添加到 Grok Build 对话", "allowMixedCJK": true },
+  { "regex": "^将文件添加到新的 Grok 构建聊天$", "replace": "将文件添加到新的 Grok Build 对话", "allowMixedCJK": true },
+  { "regex": "^配置 Keybinding$", "replace": "配置快捷键", "allowMixedCJK": true }
 ];
 
 const skipSelectors = [
@@ -1440,7 +1527,7 @@ function main() {
   }
 
   const dict = {
-    version: '3.32.10.0',
+    version: '3.32.24.0',
     menus: normMenus,
     exact: sortedExact,
     attributes: dedupedAttrs,
@@ -1577,9 +1664,18 @@ function generateVscodeLanguagePack(appDir, dict, outPath) {
       const en = nlsMsgs[idx++];
       if (typeof en !== 'string' || !en) continue;
       let zh = lookup.get(en) || lookup.get(en.trim());
+      if (!zh && en.includes('Grok Build')) {
+        const alias = en.replace(/Grok Build/g, 'Cursor');
+        const aliasZh = lookup.get(alias) || lookup.get(alias.trim());
+        if (aliasZh) zh = aliasZh.replace(/Cursor/g, 'Grok Build');
+      }
       if (!zh && en.includes('&&')) {
         const clean = en.replace(/&&/g, '').trim();
         zh = lookup.get(clean);
+        if (!zh && clean.includes('Grok Build')) {
+          const aliasZh = lookup.get(clean.replace(/Grok Build/g, 'Cursor'));
+          if (aliasZh) zh = aliasZh.replace(/Cursor/g, 'Grok Build');
+        }
       }
       if (!zh && en.endsWith('...')) {
         const base = en.slice(0, -3).trim();

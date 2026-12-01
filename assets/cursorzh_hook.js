@@ -109,6 +109,8 @@
     payloadEvictTimer = setTimeout(() => {
       payloadEvictTimer = null;
       dataPayloadCache = '';
+      cacheJsonStr = '';
+      cacheJsonDirty = true;
       payloadCache.clear();
     }, 30000);
     if (payloadEvictTimer && typeof payloadEvictTimer.unref === 'function') {
@@ -193,95 +195,297 @@
   }
 
   // On-demand lightweight translation via Electron's net.fetch (inherits system proxy automatically).
-  // Includes a circuit breaker so offline / blocked environments never stall on repeated 6s timeouts.
+  // Uses Microsoft Edge Translate (native JSON batching, accessible directly in China & globally)
+  // as primary engine, with Google Translate as automatic fallback and independent circuit breakers.
   let electronNet = null;
   const inflight = new Map();
-  let consecutiveNetErrors = 0;
-  let netBlockedUntil = 0;
+  let edgeToken = '';
+  let edgeTokenExp = 0;
+  let edgeTokenPromise = null;
+  let edgeErrors = 0;
+  let edgeBlockedUntil = 0;
+  let googleErrors = 0;
+  let googleBlockedUntil = 0;
   const NET_CB_THRESHOLD = 3;
-  const NET_CB_COOLDOWN_MS = 60000;
+  const NET_CB_COOLDOWN_MS = 45000;
+  const MAX_AUTO_TEXT_LEN = 1600;
+  const EDGE_BATCH_SIZE = 20;
+  const EDGE_BATCH_MAX_CHARS = 7500;
 
-  async function translateOne(text) {
-    if (autoCache[text]) return autoCache[text];
-    if (inflight.has(text)) return inflight.get(text);
-    if (netBlockedUntil > 0) {
-      if (Date.now() < netBlockedUntil) return null;
-      netBlockedUntil = 0;
-      consecutiveNetErrors = 0;
-    }
-
-    const p = (async () => {
+  async function fetchEdgeToken() {
+    const now = Date.now();
+    if (edgeToken && now < edgeTokenExp) return edgeToken;
+    if (edgeTokenPromise) return edgeTokenPromise;
+    edgeTokenPromise = (async () => {
       let timer = null;
       try {
-        if (!electronNet || typeof electronNet.fetch !== 'function') return null;
-        const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=' + encodeURIComponent(text);
+        if (!electronNet || typeof electronNet.fetch !== 'function') return '';
         const controller = new AbortController();
-        timer = setTimeout(() => controller.abort(), 6000);
-        const resp = await electronNet.fetch(url, { signal: controller.signal });
-        if (!resp.ok) {
-          consecutiveNetErrors++;
-          if (consecutiveNetErrors >= NET_CB_THRESHOLD) {
-            netBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
-          }
-          return null;
-        }
-        consecutiveNetErrors = 0;
-        const data = await resp.json();
-        if (Array.isArray(data) && Array.isArray(data[0])) {
-          const translated = data[0].map((seg) => (Array.isArray(seg) ? seg[0] : '')).join('').trim();
-          if (translated && translated !== text) {
-            setAutoCacheEntry(text, translated);
-            return translated;
-          }
+        timer = setTimeout(() => controller.abort(), 5000);
+        const resp = await electronNet.fetch('https://edge.microsoft.com/translate/auth', {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' }
+        });
+        if (!resp.ok) return '';
+        const tok = (await resp.text()).trim();
+        if (tok && tok.length > 20) {
+          edgeToken = tok;
+          edgeTokenExp = Date.now() + 8 * 60 * 1000;
+          return tok;
         }
       } catch (e) {
-        consecutiveNetErrors++;
-        if (consecutiveNetErrors >= NET_CB_THRESHOLD) {
-          netBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
-        }
-        logDebug('translateOne error: ' + String(e));
+        logDebug('fetchEdgeToken error: ' + String(e));
       } finally {
         if (timer) clearTimeout(timer);
-        inflight.delete(text);
+        edgeTokenPromise = null;
       }
-      return null;
+      return '';
     })();
+    return edgeTokenPromise;
+  }
 
-    inflight.set(text, p);
-    return p;
+  async function translateChunkEdge(items, isRetry) {
+    if (!items.length || !electronNet || typeof electronNet.fetch !== 'function') return null;
+    if (edgeBlockedUntil > 0) {
+      if (Date.now() < edgeBlockedUntil) return null;
+      edgeBlockedUntil = 0;
+      edgeErrors = 0;
+    }
+    const tok = await fetchEdgeToken();
+    if (!tok) {
+      edgeErrors++;
+      if (edgeErrors >= NET_CB_THRESHOLD) edgeBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
+      return null;
+    }
+    let timer = null;
+    try {
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 8000);
+      const resp = await electronNet.fetch(
+        'https://api-edge.cognitive.microsofttranslator.com/translate?from=en&to=zh-Hans&api-version=3.0',
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Authorization': 'Bearer ' + tok,
+            'Content-Type': 'application/json; charset=UTF-8',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'
+          },
+          body: JSON.stringify(items.map((t) => ({ Text: t })))
+        }
+      );
+      if (resp.status === 401 || resp.status === 403) {
+        edgeToken = '';
+        edgeTokenExp = 0;
+        if (!isRetry) {
+          if (timer) { clearTimeout(timer); timer = null; }
+          return translateChunkEdge(items, true);
+        }
+      }
+      if (!resp.ok) {
+        edgeErrors++;
+        if (edgeErrors >= NET_CB_THRESHOLD) edgeBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
+        logDebug('translateChunkEdge HTTP ' + resp.status);
+        return null;
+      }
+      const data = await resp.json();
+      if (!Array.isArray(data) || data.length !== items.length) return null;
+      edgeErrors = 0;
+      const resMap = Object.create(null);
+      for (let i = 0; i < items.length; i++) {
+        const entry = data[i];
+        const tr = entry && Array.isArray(entry.translations) && entry.translations[0] && typeof entry.translations[0].text === 'string'
+          ? entry.translations[0].text.trim()
+          : '';
+        if (tr && tr !== items[i]) {
+          setAutoCacheEntry(items[i], tr);
+          resMap[items[i]] = tr;
+        }
+      }
+      return resMap;
+    } catch (e) {
+      edgeErrors++;
+      if (edgeErrors >= NET_CB_THRESHOLD) edgeBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
+      logDebug('translateChunkEdge error: ' + String(e));
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function translateOneGoogleRaw(text) {
+    if (autoCache[text]) return autoCache[text];
+    if (googleBlockedUntil > 0) {
+      if (Date.now() < googleBlockedUntil) return null;
+      googleBlockedUntil = 0;
+      googleErrors = 0;
+    }
+
+    let timer = null;
+    try {
+      if (!electronNet || typeof electronNet.fetch !== 'function') return null;
+      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=' + encodeURIComponent(text);
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 5000);
+      const resp = await electronNet.fetch(url, { signal: controller.signal });
+      if (!resp.ok) {
+        googleErrors++;
+        if (googleErrors >= NET_CB_THRESHOLD) {
+          googleBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
+        }
+        return null;
+      }
+      googleErrors = 0;
+      const data = await resp.json();
+      if (Array.isArray(data) && Array.isArray(data[0])) {
+        const translated = data[0].map((seg) => (Array.isArray(seg) ? seg[0] : '')).join('').trim();
+        if (translated && translated !== text) {
+          setAutoCacheEntry(text, translated);
+          return translated;
+        }
+      }
+    } catch (e) {
+      googleErrors++;
+      if (googleErrors >= NET_CB_THRESHOLD) {
+        googleBlockedUntil = Date.now() + NET_CB_COOLDOWN_MS;
+      }
+      logDebug('translateOneGoogle error: ' + String(e));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    return null;
   }
 
   async function translateBatch(texts) {
     const out = {};
     const failed = [];
     const missing = [];
-    const limit = Math.min(texts.length, 30);
+    const awaiting = [];
+    const seen = new Set();
+    const limit = Math.min(texts.length, 40);
     for (let i = 0; i < limit; i++) {
       const t = texts[i];
-      if (typeof t !== 'string' || !t || t.length > 500) continue;
+      if (typeof t !== 'string' || !t || seen.has(t)) continue;
+      seen.add(t);
+      if (t.length > MAX_AUTO_TEXT_LEN) {
+        failed.push(t);
+        continue;
+      }
       if (autoCache[t]) {
         out[t] = autoCache[t];
+      } else if (inflight.has(t)) {
+        awaiting.push({ text: t, promise: inflight.get(t) });
       } else {
         missing.push(t);
       }
     }
-    if (missing.length === 0) return { out, failed };
-    if (netBlockedUntil > 0 && Date.now() < netBlockedUntil) {
-      for (let i = 0; i < missing.length; i++) failed.push(missing[i]);
-      return { out, failed };
+
+    const workPromises = [];
+    if (awaiting.length > 0) {
+      workPromises.push(Promise.all(awaiting.map(async (entry) => {
+        const res = await entry.promise;
+        if (res) out[entry.text] = res;
+        else failed.push(entry.text);
+      })));
     }
 
-    const concurrency = 4;
-    let idx = 0;
-    async function worker() {
-      while (idx < missing.length) {
-        const item = missing[idx++];
-        const res = await translateOne(item);
-        if (res) out[item] = res;
-        else failed.push(item);
+    if (missing.length > 0) {
+      // Register deferred promises in inflight so concurrent batches reuse results without duplicate POSTs.
+      const resolvers = new Map();
+      for (let i = 0; i < missing.length; i++) {
+        const item = missing[i];
+        let resFn;
+        const p = new Promise((resolve) => { resFn = resolve; });
+        inflight.set(item, p);
+        resolvers.set(item, resFn);
       }
+      const finishItem = (item, val) => {
+        const fn = resolvers.get(item);
+        if (fn) {
+          resolvers.delete(item);
+          inflight.delete(item);
+          fn(val || null);
+        }
+        if (val) out[item] = val;
+        else failed.push(item);
+      };
+
+      workPromises.push((async () => {
+        try {
+          // 1. Primary: Microsoft Edge Translate (batched JSON POST, up to 2 chunks in parallel).
+          const remaining = [];
+          const edgeAllowed = !(edgeBlockedUntil > 0 && Date.now() < edgeBlockedUntil);
+          if (edgeAllowed) {
+            let chunk = [];
+            let chunkChars = 0;
+            const chunks = [];
+            for (let i = 0; i < missing.length; i++) {
+              const s = missing[i];
+              if (chunk.length >= EDGE_BATCH_SIZE || (chunk.length > 0 && chunkChars + s.length > EDGE_BATCH_MAX_CHARS)) {
+                chunks.push(chunk);
+                chunk = [];
+                chunkChars = 0;
+              }
+              chunk.push(s);
+              chunkChars += s.length;
+            }
+            if (chunk.length > 0) chunks.push(chunk);
+
+            // Pre-warm Edge token once before launching parallel chunks.
+            await fetchEdgeToken();
+            let cIdx = 0;
+            const chunkConc = Math.min(2, chunks.length);
+            await Promise.all(Array.from({ length: chunkConc }, async () => {
+              while (cIdx < chunks.length) {
+                const curChunk = chunks[cIdx++];
+                const resMap = await translateChunkEdge(curChunk, false);
+                for (let k = 0; k < curChunk.length; k++) {
+                  const item = curChunk[k];
+                  if (resMap && resMap[item]) {
+                    finishItem(item, resMap[item]);
+                  } else {
+                    remaining.push(item);
+                  }
+                }
+              }
+            }));
+          } else {
+            for (let i = 0; i < missing.length; i++) remaining.push(missing[i]);
+          }
+
+          if (remaining.length === 0) return;
+
+          // 2. Fallback: Google Translate for any items Edge could not translate.
+          if (googleBlockedUntil > 0 && Date.now() < googleBlockedUntil) {
+            for (let i = 0; i < remaining.length; i++) finishItem(remaining[i], null);
+            return;
+          }
+
+          const concurrency = 3;
+          let idx = 0;
+          async function worker() {
+            while (idx < remaining.length) {
+              const item = remaining[idx++];
+              // Temporarily clear batch inflight entry before translateOneGoogle's own fetch.
+              const res = await translateOneGoogleRaw(item);
+              finishItem(item, res);
+            }
+          }
+          await Promise.all(Array.from({ length: Math.min(concurrency, remaining.length) }, worker));
+        } finally {
+          for (const [item, fn] of resolvers.entries()) {
+            inflight.delete(item);
+            fn(null);
+            failed.push(item);
+          }
+          resolvers.clear();
+        }
+      })());
     }
-    await Promise.all(Array.from({ length: Math.min(concurrency, missing.length) }, worker));
+
+    if (workPromises.length > 0) {
+      await Promise.all(workPromises);
+    }
     return { out, failed };
   }
 
@@ -300,6 +504,19 @@
     return raw.replace(/&&/g, '\u0000').replace(/&/g, '').replace(/\u0000/g, '&').replace(/\u2026/g, '...').trim();
   }
 
+  function lookupMenuLabel(raw) {
+    const clean = cleanMenuLabel(raw);
+    const versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
+    if (versionMatch) return '版本 ' + versionMatch[1];
+    if (menuMap[raw]) return menuMap[raw];
+    if (menuMap[clean]) return menuMap[clean];
+    if (clean.includes('Grok Build')) {
+      const alias = clean.replace(/Grok Build/g, 'Cursor');
+      if (menuMap[alias]) return menuMap[alias].replace(/Cursor/g, 'Grok Build');
+    }
+    return raw;
+  }
+
   function translateMenuTemplate(items) {
     if (!Array.isArray(items)) return items;
     const out = new Array(items.length);
@@ -309,19 +526,8 @@
         out[i] = item;
         continue;
       }
-      let newLabel = item.label;
-      if (typeof item.label === 'string') {
-        const clean = cleanMenuLabel(item.label);
-        const versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
-        if (versionMatch) {
-          newLabel = '版本 ' + versionMatch[1];
-        } else if (menuMap[item.label]) {
-          newLabel = menuMap[item.label];
-        } else if (menuMap[clean]) {
-          newLabel = menuMap[clean];
-        }
-      }
-      const newToolTip = (typeof item.toolTip === 'string' && menuMap[item.toolTip]) ? menuMap[item.toolTip] : item.toolTip;
+      const newLabel = typeof item.label === 'string' ? lookupMenuLabel(item.label) : item.label;
+      const newToolTip = typeof item.toolTip === 'string' ? lookupMenuLabel(item.toolTip) : item.toolTip;
       const newSubmenu = Array.isArray(item.submenu) ? translateMenuTemplate(item.submenu) : item.submenu;
       if (newLabel !== item.label || newToolTip !== item.toolTip || newSubmenu !== item.submenu) {
         const cloned = Object.assign({}, item);
@@ -341,14 +547,9 @@
     for (const item of menu.items) {
       if (!item) continue;
       if (typeof item.label === 'string') {
-        const clean = cleanMenuLabel(item.label);
-        const versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
-        if (versionMatch) {
-          try { item.label = '版本 ' + versionMatch[1]; } catch (_) {}
-        } else if (menuMap[item.label]) {
-          try { item.label = menuMap[item.label]; } catch (_) {}
-        } else if (menuMap[clean]) {
-          try { item.label = menuMap[clean]; } catch (_) {}
+        const translated = lookupMenuLabel(item.label);
+        if (translated !== item.label) {
+          try { item.label = translated; } catch (_) {}
         }
       }
       if (item.submenu) {
@@ -360,7 +561,7 @@
   // Split ephemeral dictionary/cache injection (Stage 1, zero surviving closures so V8 GCs its
   // ~500 KB Script.source immediately) from the ~58 KB renderer engine script (Stage 2).
   function buildDataPayload() {
-    if (cacheJsonDirty) {
+    if (cacheJsonDirty || !cacheJsonStr) {
       cacheJsonStr = JSON.stringify(autoCache);
       cacheJsonDirty = false;
       dataPayloadCache = '';

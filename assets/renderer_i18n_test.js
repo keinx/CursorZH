@@ -9,7 +9,7 @@ const dict = JSON.parse(fs.readFileSync(path.join(__dirname, 'dict_zh_cn.json'),
 const { translateString } = createTranslator(dict);
 
 // 1. Version & dictionary scale
-assert.strictEqual(dict.version, '3.32.10.0');
+assert.strictEqual(dict.version, '3.32.24.0');
 assert.ok(Object.keys(dict.exact).length >= 5000, 'expected full source-derived dictionary (>= 5000 exact entries)');
 
 // 2. Top-level menu & IDE workbench core strings
@@ -363,6 +363,176 @@ assert.strictEqual(translateString('Submit with \u2318 + Enter', false), '使用
 assert.strictEqual(translateString('Ctrl+Enter submits chat, Enter inserts a newline, and primary actions move to Ctrl+Alt+Enter', false), '按 Ctrl+Enter 发送对话，按 Enter 换行，主要快捷操作移至 Ctrl+Alt+Enter');
 assert.strictEqual(translateString('\u2318Enter submits chat, Enter inserts a newline, and primary actions move to \u2325\u2318Enter', false), '按 \u2318Enter 发送对话，按 Enter 换行，主要快捷操作移至 \u2325\u2318Enter');
 assert.strictEqual(translateString('Open Agents Window on Startup', false), '启动时打开智能体窗口');
+assert.strictEqual(translateString('Commands that can run automatically', false), '可自动运行的命令');
+assert.strictEqual(translateString('Restoring 0 of 0', false), '正在恢复 0 / 0');
+assert.strictEqual(translateString('Syncing 0 of 0', false), '正在同步 0 / 0');
+assert.strictEqual(translateString('2026年12月1日 03:13 (12 hrs ago)', false), '2026年12月1日 03:13（12 小时前）');
+assert.strictEqual(translateString('15 mins ago', false), '15 分钟前');
+
+// 5c. Grok Build rebrand alias fallback (automatically covers all Cursor -> Grok Build UI strings)
+assert.strictEqual(
+  translateString("We've introduced a new home for all the ways to customize Grok Build.", false),
+  '我们为所有自定义 Grok Build 的方式打造了全新的统一入口。'
+);
+assert.strictEqual(translateString('Controls which windows Grok Build restores on startup', false), '控制 Grok Build 在启动时恢复哪些窗口');
+assert.strictEqual(translateString('Show Grok Build in system tray', false), '在系统托盘中显示 Grok Build 图标');
+assert.strictEqual(translateString('Improve Grok Build for everyone', false), '帮助改进 Grok Build');
+assert.strictEqual(translateString('Scale of the whole Grok Build window, the same as Zoom In and Zoom Out', false), '调整整个 Grok Build 窗口的缩放比例，与放大/缩小效果相同');
+assert.strictEqual(translateString('Override the Grok Build user interface typeface', false), '覆盖 Grok Build 用户界面的默认字体');
+assert.strictEqual(translateString('Partially mask your email address in the Grok Build user interface', false), '在 Grok Build 用户界面中部分隐藏你的邮箱地址');
+assert.strictEqual(translateString('Grok Build Default', false), 'Grok Build 默认');
+assert.strictEqual(
+  translateString('Allow agent to switch to modes like Plan or Debug without asking. When off, Grok Build asks first, but skips if unanswered within 15 seconds.', false),
+  '允许智能体无需询问即可切换到规划或调试等模式。关闭时，Grok Build 会先询问，若 15 秒内未回复则跳过。'
+);
+assert.strictEqual(translateString('Sync chats and continue them in Grok Build', false), '同步对话并在 Grok Build 中继续');
+assert.strictEqual(
+  translateString('Grok Build syncs your local skills so they can be used with Cloud Agents. Turn this off to disable syncing.', false),
+  'Grok Build 会同步你的本地技能，以便在云端智能体中使用。关闭此项可禁用同步。'
+);
+assert.strictEqual(translateString('About Grok Build', false), '关于 Grok Build');
+assert.strictEqual(translateString('Grok Build Settings', false), 'Grok Build 设置');
+assert.strictEqual(
+  translateString("MCP tools that can run automatically. Format: 'server:tool', 'server:*' for all tools from a server, '*:tool' for a tool from any server, or *:* for all tools from all servers", false),
+  "可自动运行的 MCP 工具。格式：'server:tool' 表示单个工具，'server:*' 表示某服务器的全部工具，'*:tool' 表示任意服务器的指定工具，或 *:* 表示所有服务器的全部工具"
+);
+assert.strictEqual(
+  translateString('File paths and glob patterns agents can read without approval', false),
+  '智能体无需审批即可读取的文件路径与通配符模式'
+);
+assert.strictEqual(
+  translateString('Always-allowed apps: Grok Build can use these in any chat without asking. Remove one to be asked again.', false),
+  '始终允许的应用：Grok Build 可在任何对话中直接使用这些应用而无需询问，移除后将恢复询问。'
+);
+assert.strictEqual(
+  translateString('No always-allowed apps yet. Choose Always Allow when Grok Build asks to use an app.', false),
+  '暂无始终允许的应用。当 Grok Build 请求使用某个应用时，可选择「始终允许」。'
+);
+assert.strictEqual(
+  translateString('Control local agents on this computer from the Grok Build iOS app.', false),
+  '通过 Grok Build iOS 应用控制此电脑上的本地智能体。'
+);
+assert.strictEqual(
+  translateString('Start, check, and reply to agents running on this computer. Needs Grok Build open and the computer awake.', false),
+  '启动、查看并回复此电脑上运行的智能体。需要保持 Grok Build 打开且电脑处于唤醒状态。'
+);
+assert.strictEqual(
+  translateString('Grok Build Enterprise teams can configure IAM roles to access Bedrock without any Access Keys.', false),
+  'Grok Build 企业版团队可配置 IAM 角色以无需访问密钥直接接入 Bedrock。'
+);
+assert.strictEqual(
+  translateString('Talk with your agents out loud. Turn this off to hide voice chat everywhere you use Grok Build.', false),
+  '与你的智能体进行语音对话。关闭后将在 Grok Build 的所有位置隐藏语音聊天。'
+);
+assert.strictEqual(
+  translateString('Open pull request links inside Grok Build or in the default browser', false),
+  '选择在 Grok Build 内部还是默认浏览器中打开拉取请求链接'
+);
+assert.strictEqual(translateString('Inside Grok Build', false), '在 Grok Build 内打开');
+assert.strictEqual(
+  translateString('Grok Build periodically removes old worktrees to free disk space. Tune how aggressively cleanup runs.', false),
+  'Grok Build 会定期清理旧的工作树以释放磁盘空间，可调整清理策略的积极程度。'
+);
+assert.strictEqual(
+  translateString('Maximum number of Grok Build-managed worktrees to retain across all workspaces. Older worktrees are removed first.', false),
+  '在所有工作区中保留的 Grok Build 托管工作树最大数量，较旧的工作树将优先移除。'
+);
+assert.strictEqual(
+  translateString('Maximum total size in GB across all Grok Build-managed worktrees. Set to 0 to disable the size limit.', false),
+  '所有 Grok Build 托管工作树的总占用空间上限（GB），设为 0 则不限制大小。'
+);
+assert.strictEqual(translateString('Grok Build-Managed Worktrees', false), 'Grok Build 托管的工作树');
+assert.strictEqual(
+  translateString('No Grok Build-managed worktrees on this machine.', false),
+  '本机暂无 Grok Build 托管的工作树。'
+);
+assert.strictEqual(translateString('Open Local Links in Grok Build Browser', false), '在 Grok Build 浏览器中打开本地链接');
+assert.strictEqual(translateString('Open Web Links in Grok Build Browser', false), '在 Grok Build 浏览器中打开网页链接');
+assert.strictEqual(
+  translateString('These domains must be accessible for Grok Build to function. Add them to your firewall or proxy allowlist.', false),
+  'Grok Build 正常运行需要访问这些域名，请将它们添加到防火墙或代理允许列表。'
+);
+assert.strictEqual(translateString('Check network connectivity to all Grok Build services', false), '检查到所有 Grok Build 服务的网络连通性');
+assert.strictEqual(translateString('Grok Build Tab', false), 'Grok Build 智能补全');
+assert.strictEqual(translateString('Grok Build Tab (regional)', false), 'Grok Build 智能补全（区域）');
+assert.strictEqual(
+  translateString('Try the beta Agents Window before it reaches everyone. Switching restarts Grok Build, or waits for Update while an agent or terminal is running.', false),
+  '抢先体验测试版智能体窗口。切换后会重启 Grok Build；若当前有智能体或终端正在运行，则会等待更新。'
+);
+assert.strictEqual(translateString('Attach', false), '附加');
+assert.strictEqual(translateString('Browse', false), '浏览');
+assert.strictEqual(translateString('Extend Grok Build with Plugins', false), '使用插件扩展 Grok Build');
+assert.strictEqual(translateString('Teach Grok Build New Skills', false), '为 Grok Build 教授新技能');
+assert.strictEqual(
+  translateString("Automate repetitive tasks with always-on agents and configure Grok Build's built-in agents for your team.", false),
+  '使用常驻智能体自动化重复性任务，并为你的团队配置 Grok Build 内置智能体。'
+);
+assert.strictEqual(translateString('From Grok Build', false), '来自 Grok Build');
+assert.strictEqual(translateString('Install Additional Debuggers...', false), '安装更多调试器...');
+assert.strictEqual(translateString('Open SSH Configuration File...', false), '打开 SSH 配置文件...');
+assert.strictEqual(translateString('Filter Extensions...', false), '筛选扩展...');
+assert.strictEqual(translateString('Open New Search Editor', false), '打开新搜索编辑器');
+assert.strictEqual(translateString('Clear Search Results', false), '清除搜索结果');
+assert.strictEqual(translateString('View as Tree', false), '以树形视图查看');
+assert.strictEqual(translateString('View as List', false), '以列表视图查看');
+assert.strictEqual(translateString('Toggle Search Details', false), '切换搜索详细信息');
+assert.strictEqual(translateString('Search only in Open Editors', false), '仅在打开的编辑器中搜索');
+assert.strictEqual(translateString('Replace All (Submit Search to Enable)', false), '全部替换（提交搜索后启用）');
+assert.strictEqual(translateString('Use Exclude Settings and Ignore Files', false), '使用排除设置与忽略文件');
+assert.strictEqual(translateString('Clone a repository once the Git extension has activated', false), 'Git 扩展激活后即可克隆仓库');
+assert.strictEqual(translateString('Grok 4.7 Medium', false), 'Grok 4.7 中');
+assert.strictEqual(translateString('Claude Sonnet 4.6 High', false), 'Claude Sonnet 4.6 高');
+assert.strictEqual(translateString('将目录添加到 Grok Build Chat', false), '将目录添加到 Grok Build 对话');
+assert.strictEqual(translateString('将文件添加到 Grok 构建聊天', false), '将文件添加到 Grok Build 对话');
+assert.strictEqual(translateString('将文件添加到新的 Grok 构建聊天', false), '将文件添加到新的 Grok Build 对话');
+assert.strictEqual(translateString('Open Timeline', false), '打开时间线');
+assert.strictEqual(
+  translateString("The folder currently open doesn't have a Git repository. You can initialize a repository which will enable source control features powered by Git.", false),
+  '当前打开的文件夹没有 Git 仓库。你可以初始化一个仓库以启用由 Git 驱动的源代码管理功能。'
+);
+assert.strictEqual(
+  translateString("You can directly publish this folder to a GitHub repository. Once published, you'll have access to source control features powered by Git and GitHub.", false),
+  '你可以直接将此文件夹发布到 GitHub 仓库。发布后即可使用由 Git 和 GitHub 驱动的源代码管理功能。'
+);
+assert.strictEqual(translateString('Publish to GitHub', false), '发布到 GitHub');
+assert.strictEqual(translateString('Voice Input (Ctrl+Shift+Space)', false), '语音输入（Ctrl+Shift+Space）');
+assert.strictEqual(
+  translateString('Automatically jump to the next diff when accepting changes with Ctrl+Y', false),
+  '使用 Ctrl+Y 接受更改时自动跳转到下一处差异'
+);
+assert.strictEqual(translateString('Open a Git repository', false), '打开 Git 仓库');
+assert.strictEqual(
+  translateString('Background agents only work in folders with a git repository. Please open a folder that contains a git repository to use this feature.', false),
+  '后台智能体仅在包含 Git 仓库的文件夹中可用。请打开包含 Git 仓库的文件夹以使用此功能。'
+);
+assert.strictEqual(
+  translateString('Files to exclude from indexing in addition to .gitignore.', false),
+  '除 .gitignore 外需要从索引中排除的文件。'
+);
+assert.strictEqual(translateString('Split Editor Down', false), '向下拆分编辑器');
+assert.strictEqual(translateString('No new notifications', false), '没有新通知');
+assert.strictEqual(translateString('Maximize Chat', false), '最大化对话');
+assert.strictEqual(translateString('Add Folder', false), '添加文件夹');
+assert.strictEqual(translateString('Step Over', false), '单步跳过');
+assert.strictEqual(translateString('Step Into', false), '单步调试');
+assert.strictEqual(translateString('Step Out', false), '单步跳出');
+assert.strictEqual(translateString('Symbolic Link', false), '符号链接');
+assert.strictEqual(translateString('Add to Chat', false), '添加到对话');
+assert.strictEqual(translateString('Render Characters', false), '渲染字符');
+assert.strictEqual(translateString('Vertical size', false), '垂直大小');
+assert.strictEqual(translateString('Slider', false), '滑块');
+assert.strictEqual(translateString('Configure Keybinding', false), '配置快捷键');
+assert.strictEqual(translateString('配置 Keybinding', false), '配置快捷键');
+assert.strictEqual(translateString('Find vulnerabilities', false), '发现安全漏洞');
+assert.strictEqual(translateString('Assign PR reviewers', false), '分配 PR 审查者');
+assert.strictEqual(
+  translateString('Assign reviewers based on code changes and auto-approve low-risk PRs', false),
+  '根据代码更改分配审查者并自动批准低风险 PR'
+);
+assert.strictEqual(
+  translateString('Atlassian plugin for Cursor with MCP and skills for Jira, Confluence, triage, backlogs, status reports, and more.', false),
+  '适用于 Cursor 的 Atlassian 插件，内置面向 Jira、Confluence、问题分流、待办事项和状态报告的 MCP 与技能。'
+);
 
 assert.deepStrictEqual(
   splitTipTranslation('语音模式让你可以用口述为智能体输入更清晰的提示词', []),
@@ -379,6 +549,14 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(
   splitTipTranslation('先使用/plan规划，再用@docs补充上下文', ['/plan', '@docs']),
   ['先使用 ', ' 规划，再用 ', ' 补充上下文']
+);
+assert.deepStrictEqual(
+  splitTipTranslation('使用 / plan 快速规划任务。', ['/plan']),
+  ['使用 ', ' 快速规划任务。']
+);
+assert.deepStrictEqual(
+  splitTipTranslation('试试 /add-plugin。', ['/add-plugin.']),
+  ['试试 ', '']
 );
 assert.strictEqual(splitTipTranslation('使用添加插件命令开始体验', ['/add-plugin']), null);
 

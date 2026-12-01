@@ -167,8 +167,8 @@ func TestBuildMergedDictFastPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncRuntimeFiles fast path failed: %v", err)
 	}
-	if paths.DictVersion != "3.32.10.0" {
-		t.Fatalf("expected version 3.32.10.0, got %q", paths.DictVersion)
+	if paths.DictVersion != "3.32.24.0" {
+		t.Fatalf("expected version 3.32.24.0, got %q", paths.DictVersion)
 	}
 }
 
@@ -197,8 +197,8 @@ func TestBuildMergedDictDeduplicatesPatternsAndSelectors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildMergedDict failed: %v", err)
 	}
-	if ver != "3.32.10.0" {
-		t.Fatalf("expected version 3.32.10.0, got %q", ver)
+	if ver != "3.32.24.0" {
+		t.Fatalf("expected version 3.32.24.0, got %q", ver)
 	}
 	var merged Dictionary
 	if err := json.Unmarshal(mergedBytes, &merged); err != nil {
@@ -352,5 +352,43 @@ func TestEnsureLanguagePackRegisteredPreservesCorruptAndBOMFile(t *testing.T) {
 	}
 	if _, ok := parsed["zh-cn"]; !ok {
 		t.Fatalf("expected zh-cn entry registered alongside ja")
+	}
+}
+
+func TestUnregisterLanguagePackWithUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	cursorDataDir := filepath.Join(dir, "Cursor")
+	if err := os.MkdirAll(cursorDataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lpPath := filepath.Join(cursorDataDir, "languagepacks.json")
+	bomJSON := "\xEF\xBB\xBF" + `{
+		"ja": {"hash": "jp-hash", "label": "日本語"},
+		"zh-cn": {
+			"hash": "abc123",
+			"extensions": [{"extensionIdentifier": {"id": "cursorzh.language-pack-zh-hans"}, "version": "3.32.24.0"}],
+			"translations": {"vscode": "/tmp/vscode_zh_cn.json"},
+			"label": "中文(简体)"
+		}
+	}`
+	if err := os.WriteFile(lpPath, []byte(bomJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnregisterLanguagePack(cursorDataDir); err != nil {
+		t.Fatalf("UnregisterLanguagePack failed on UTF-8 BOM JSON: %v", err)
+	}
+	raw, err := os.ReadFile(lpPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal updated languagepacks.json: %v", err)
+	}
+	if _, stillThere := parsed["zh-cn"]; stillThere {
+		t.Fatalf("expected CursorZH zh-cn entry removed from BOM languagepacks.json")
+	}
+	if parsed["ja"]["hash"] != "jp-hash" {
+		t.Fatalf("expected existing ja locale preserved, got %+v", parsed["ja"])
 	}
 }

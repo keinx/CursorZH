@@ -38,6 +38,7 @@ type RuntimePaths struct {
 	RendererPath       string
 	DictPath           string
 	VscodeLangPackPath string
+	VscodeLangPackHash string
 	DictVersion        string
 }
 
@@ -73,11 +74,13 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
 	}
 
+	packSum := sha256.Sum256(assets.VscodeLangPackJSON)
 	paths := RuntimePaths{
 		HookPath:           filepath.Join(runtimeDir, "cursorzh_hook.js"),
 		RendererPath:       filepath.Join(runtimeDir, "renderer_i18n.js"),
 		DictPath:           filepath.Join(runtimeDir, "dict_zh_cn.json"),
 		VscodeLangPackPath: filepath.Join(langPackDir, "vscode_zh_cn.json"),
+		VscodeLangPackHash: hex.EncodeToString(packSum[:8]),
 		DictVersion:        version,
 	}
 
@@ -101,17 +104,25 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 // If the user already has a valid third-party zh-cn language pack (e.g. Microsoft's official pack),
 // it is preserved untouched.
 func EnsureLanguagePackRegistered(cursorUserDataDir, vscodePackPath, version string) error {
+	return EnsureLanguagePackRegisteredWithHash(cursorUserDataDir, vscodePackPath, "", version)
+}
+
+// EnsureLanguagePackRegisteredWithHash registers CursorZH's language pack using a precomputed hash
+// when available, avoiding a redundant disk read of vscode_zh_cn.json during normal startup.
+func EnsureLanguagePackRegisteredWithHash(cursorUserDataDir, vscodePackPath, packHash, version string) error {
 	if cursorUserDataDir == "" || vscodePackPath == "" {
 		return nil
 	}
-	packBytes, err := os.ReadFile(vscodePackPath)
-	if err != nil {
-		return fmt.Errorf("read vscode language pack: %w", err)
+	if packHash == "" {
+		packBytes, err := os.ReadFile(vscodePackPath)
+		if err != nil {
+			return fmt.Errorf("read vscode language pack: %w", err)
+		}
+		sum := sha256.Sum256(packBytes)
+		packHash = hex.EncodeToString(sum[:8])
 	}
-	sum := sha256.Sum256(packBytes)
-	packHash := hex.EncodeToString(sum[:8])
 	if version == "" {
-		version = "3.32.10.0"
+		version = "3.32.24.0"
 	}
 
 	if err := os.MkdirAll(cursorUserDataDir, 0o755); err != nil {
@@ -177,11 +188,12 @@ func UnregisterLanguagePack(cursorUserDataDir string) error {
 		}
 		return err
 	}
-	if len(bytes.TrimSpace(existingBytes)) == 0 {
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(existingBytes, []byte{0xEF, 0xBB, 0xBF}))
+	if len(trimmed) == 0 {
 		return nil
 	}
 	packs := map[string]any{}
-	if err := json.Unmarshal(existingBytes, &packs); err != nil {
+	if err := json.Unmarshal(trimmed, &packs); err != nil {
 		return nil
 	}
 	rawEntry, ok := packs["zh-cn"]

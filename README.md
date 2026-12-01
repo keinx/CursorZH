@@ -2,7 +2,7 @@
 
 轻量级、高性能、无侵入式的 **Cursor 桌面端（Windows / macOS）** 简体中文汉化启动器，同时覆盖 **IDE 模式（VS Code Workbench）** 与 **Agent 模式（Molten）**。
 
-> 当前内置词典适配版本：**Cursor `3.32.10`**（可在「关于 Cursor」弹窗中查看并点击 `汉化助手版本 3.32.10.0` 访问项目主页）。
+> 当前内置词典适配版本：**Cursor `3.32.10`**（可在「关于 Cursor」弹窗中查看并点击 `汉化助手版本 3.32.24.0` 访问项目主页）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -133,8 +133,8 @@ CursorZH (Go 启动器)
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行测试、构建全部 7 种产物并发布到 GitHub Release：
 
 ```bash
-git tag v3.32.10.0
-git push origin v3.32.10.0
+git tag v3.32.24.0
+git push origin v3.32.24.0
 ```
 
 ### 方式 B：在 macOS 上编译全部 6 种 macOS 产物

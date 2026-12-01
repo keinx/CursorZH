@@ -148,7 +148,7 @@ func main() {
 	}
 
 	// Also register official-format Simplified Chinese language pack for IDE mode NLS.
-	_ = launcher.EnsureLanguagePackRegistered(launcher.CursorUserDataDir(), rtPaths.VscodeLangPackPath, rtPaths.DictVersion)
+	_ = launcher.EnsureLanguagePackRegisteredWithHash(launcher.CursorUserDataDir(), rtPaths.VscodeLangPackPath, rtPaths.VscodeLangPackHash, rtPaths.DictVersion)
 
 	if err := launcher.Launch(exePath, passthroughArgs, rtPaths, debugMode); err != nil {
 		winui.MessageBoxError(appTitle, fmt.Sprintf("启动 Cursor 失败：%v", err))

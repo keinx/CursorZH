@@ -110,7 +110,7 @@
     }
 
     function extractLiteralSuffix(regexStr, flags) {
-      if (flags || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasUnescapedPipe(regexStr)) return null;
+      if (flags || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasTopLevelPipe(regexStr)) return null;
       const body = regexStr.slice(0, -1);
       const tokens = [];
       for (let i = 0; i < body.length; i++) {
@@ -348,6 +348,12 @@
         }
         if (changed) hit = current;
       }
+      if (hit === undefined && norm.includes('Grok Build')) {
+        const cursorHit = translateLine(norm.replace(/Grok Build/g, 'Cursor'), useAttrMap, allowAutoCache);
+        if (cursorHit !== undefined) {
+          hit = cursorHit.replace(/Cursor/g, 'Grok Build');
+        }
+      }
       return hit;
     }
 
@@ -400,14 +406,29 @@
     for (let i = 0; i < pillTexts.length; i++) {
       const pill = pillTexts[i];
       if (!pill) return null;
+      let matchLen = pill.length;
       let idx = translated.indexOf(pill, cursor);
       if (idx < 0) {
         if (lower === null) lower = translated.toLowerCase();
         idx = lower.indexOf(pill.toLowerCase(), cursor);
       }
+      if (idx < 0 && (pill.charCodeAt(0) === 47 || pill.charCodeAt(0) === 64)) {
+        // Tolerate machine translators inserting a space after '/' or '@' or converting trailing ASCII punctuation.
+        const core = pill.slice(1).replace(/[.,!?:;]+$/, '');
+        if (core) {
+          const escPrefix = pill.charAt(0) === '/' ? '\\/' : '@';
+          const escCore = core.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(escPrefix + '\\s*' + escCore + '[.,!?:;。，！？：；]?', 'i');
+          const m = re.exec(translated.slice(cursor));
+          if (m) {
+            idx = cursor + m.index;
+            matchLen = m[0].length;
+          }
+        }
+      }
       if (idx < 0) return null;
       parts.push(translated.slice(cursor, idx));
-      cursor = idx + pill.length;
+      cursor = idx + matchLen;
     }
     parts.push(translated.slice(cursor));
     for (let i = 0; i < parts.length; i++) {
@@ -453,7 +474,7 @@
   window.__CURSORZH_MODE__ = mode;
 
   const debug = typeof __CURSORZH_DEBUG__ !== 'undefined' && __CURSORZH_DEBUG__;
-  const zhVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || '3.32.10.0';
+  const zhVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || '3.32.24.0';
 
   const sharedContentSkipSelectors = [
     '[data-message-kind="assistant"]',
@@ -467,7 +488,7 @@
         '.explorer-folders-view .label-name',
         '.tabs-container .tab-label',
         '.monaco-breadcrumbs',
-        '.monaco-hover',
+        '.monaco-editor .monaco-hover',
         '.monaco-editor-hover',
         '.suggest-widget',
         '.suggest-details',
@@ -479,9 +500,12 @@
       ]
     : [];
 
+  const ANCESTOR_REDUNDANT_SKIP = new Set(['.view-lines', '.xterm-screen']);
+  const SELF_HOT_CLASS_SKIP = new Set(['.view-lines', '.xterm', '.xterm-screen', '.monaco-editor']);
   const baseSkip = Array.isArray(dict.skipSelectors) ? dict.skipSelectors : [];
-  const allSkipSelectors = Array.from(new Set(baseSkip.concat(sharedContentSkipSelectors, modeSkipSelectors).filter(Boolean)));
-  const skipSelector = allSkipSelectors.length > 0 ? allSkipSelectors.join(',') : '';
+  const uniqueSkipSelectors = Array.from(new Set(baseSkip.concat(sharedContentSkipSelectors, modeSkipSelectors).filter(Boolean)));
+  const skipSelector = uniqueSkipSelectors.filter((s) => !ANCESTOR_REDUNDANT_SKIP.has(s)).join(',');
+  const selfSkipSelector = uniqueSkipSelectors.filter((s) => !SELF_HOT_CLASS_SKIP.has(s)).join(',');
 
   const { translateString, autoCache } = createTranslator(dict, initCache);
   dict = null;
@@ -532,16 +556,38 @@
   }
 
   let currentPassId = 1;
-  let cachedPluginPageTs = 0;
-  let cachedPluginPageHref = '';
-  let cachedPluginPageVal = false;
-  const PLUGIN_PAGE_TTL_MS = 300;
+  let cachedPageKindTs = 0;
+  let cachedPageKindHref = '';
+  let cachedPageKindVal = 0;
+  const PLUGIN_PAGE_TTL_MS = 1000;
+  const SIDEBAR_NAV_SEL = 'nav, aside, [role="navigation"], [data-component*="sidebar" i]';
 
   function getHeadText(root, maxChars) {
     if (!root) return '';
     let out = '';
     try {
-      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const w = document.createTreeWalker(
+        root,
+        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+        {
+          acceptNode(n) {
+            if (n.nodeType === 1) {
+              const tag = n.tagName;
+              if (tag === 'NAV' || tag === 'ASIDE' || SKIP_TAGS.has(tag)) {
+                return NodeFilter.FILTER_REJECT;
+              }
+              if (n.hasAttributes && n.hasAttributes()) {
+                const role = n.getAttribute('role');
+                if (role === 'navigation') return NodeFilter.FILTER_REJECT;
+                const dc = n.getAttribute('data-component');
+                if (dc && dc.toLowerCase().includes('sidebar')) return NodeFilter.FILTER_REJECT;
+              }
+              return NodeFilter.FILTER_SKIP;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        }
+      );
       let n;
       while (out.length < maxChars && (n = w.nextNode())) {
         const v = n.nodeValue;
@@ -551,36 +597,71 @@
     return out.slice(0, maxChars);
   }
 
-  function isOnPluginPageCached() {
-    if (mode !== 'agent') return false;
+  // Returns: 0 = normal page, 1 = plugin/marketplace/MCP page, 3 = automations page.
+  function getPageAutoKindCached() {
+    if (mode !== 'agent') return 0;
     const href = (location && location.href) || '';
     const now = Date.now();
-    if (cachedPluginPageHref === href && now - cachedPluginPageTs < PLUGIN_PAGE_TTL_MS) {
-      return cachedPluginPageVal;
+    if (cachedPageKindHref === href && now - cachedPageKindTs < PLUGIN_PAGE_TTL_MS) {
+      return cachedPageKindVal;
     }
-    cachedPluginPageHref = href;
-    cachedPluginPageTs = now;
-    if (/\/(customize|marketplace|plugins|mcp|skills|extensions|tools)/i.test((location.pathname || '') + (location.hash || ''))) {
-      cachedPluginPageVal = true;
-      return true;
+    cachedPageKindHref = href;
+    cachedPageKindTs = now;
+    const locPath = (location.pathname || '') + (location.hash || '');
+    if (/\/automations?\b/i.test(locPath)) {
+      cachedPageKindVal = 3;
+      return 3;
     }
-    const mainEl = document.querySelector('main') || document.body;
-    const head = getHeadText(mainEl, 900);
-    cachedPluginPageVal = Boolean(
+    if (/\/(customize|marketplace|plugins|mcp|skills|extensions|tools)/i.test(locPath)) {
+      cachedPageKindVal = 1;
+      return 1;
+    }
+    const mainEl = document.querySelector('main, [role="main"]') || document.body;
+    const head = getHeadText(mainEl, 1200);
+    if (
+      head.includes('使用始终在线的智能体') ||
+      head.includes('使用常驻智能体自动化') ||
+      head.includes('Automate repetitive tasks') ||
+      head.includes('PR 已创建') ||
+      head.includes('PR 已推送') ||
+      head.includes('PR 审查评论') ||
+      head.includes('发送到 Slack') ||
+      head.includes('Send to Slack') ||
+      head.includes('PR created')
+    ) {
+      cachedPageKindVal = 3;
+      return 3;
+    }
+    if (
       head.includes('Cursor 插件市场') ||
       head.includes('Cursor Marketplace') ||
+      head.includes('Grok Build 插件市场') ||
+      head.includes('Grok Build Marketplace') ||
       head.includes('浏览 MCP') ||
       head.includes('Browse MCP') ||
       head.includes('MCP Servers') ||
       head.includes('MCP 服务') ||
       head.includes('From the Cursor Marketplace') ||
       head.includes('来自 Cursor 插件市场') ||
+      head.includes('From the Grok Build Marketplace') ||
+      head.includes('来自 Grok Build 插件市场') ||
+      head.includes('已由 Grok Build 验证') ||
+      head.includes('已由 Cursor 验证') ||
+      head.includes('Verified by') ||
+      head.includes('添加到 Grok Build') ||
+      head.includes('添加到 Cursor') ||
+      head.includes('Claude 官方插件') ||
+      head.includes('Official Plugins') ||
       head.includes('精选推荐') ||
       head.includes('Featured') ||
       head.includes('打开配置') ||
       head.includes('Open config')
-    );
-    return cachedPluginPageVal;
+    ) {
+      cachedPageKindVal = 1;
+      return 1;
+    }
+    cachedPageKindVal = 0;
+    return 0;
   }
 
   function isBottomSlashTip(el) {
@@ -608,12 +689,12 @@
     return !el.closest('[data-composer-editor], [role="menu"], [role="listbox"], [role="option"]');
   }
 
-  const PLUGIN_CTX_DENY_FULL_SEL = '[data-message-id], [data-message-content], [data-message-kind="assistant"], .chat-message, .monaco-editor, .monaco-hover, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget, .xterm, [data-diff-line], [data-component="file-tab-markdown-preview"]';
-  const PLUGIN_CTX_DENY_CHECKED_SEL = '[data-message-id], .chat-message, .monaco-hover, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget';
+  const PLUGIN_CTX_DENY_FULL_SEL = '[data-message-id], [data-message-content], [data-message-kind="assistant"], .chat-message, .monaco-editor, .monaco-editor .monaco-hover, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget, .xterm, [data-diff-line], [data-component="file-tab-markdown-preview"]';
+  const PLUGIN_CTX_DENY_CHECKED_SEL = '[data-message-id], .chat-message, .monaco-editor .monaco-hover, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget';
   let ctxCachePassId = 0;
   let ctxKindCache = new WeakMap();
 
-  // Returns: 0 = not eligible, 1 = plugin/marketplace/modal description, 2 = empty-state / bottom tip prose.
+  // Returns: 0 = not eligible, 1 = plugin/marketplace/modal description, 2 = empty-state / bottom tip prose, 3 = automations page.
   function getPluginPageContextKind(el, skipChecked) {
     if (!el || el.nodeType !== 1) return 0;
     if (ctxCachePassId !== currentPassId) {
@@ -628,18 +709,23 @@
     if (!el.closest(denySel)) {
       if (isInEmptyStateTip(el) || isBottomSlashTip(el)) {
         kind = 2;
-      } else if (el.closest('[role="tooltip"], [role="dialog"], [aria-modal="true"], dialog, [data-radix-popper-content-wrapper], [class*="modal" i], [class*="dialog" i]')) {
+      } else if (el.closest('[data-component="customize-panel"], [data-component="add-plugin-flow"], [data-component="add-plugin-body"], [class*="ui-plugin-detail-view"], [role="tooltip"], [role="dialog"], [aria-modal="true"], dialog, [data-radix-popper-content-wrapper], [class*="modal" i], [class*="dialog" i]')) {
         kind = 1;
-      } else if (isOnPluginPageCached()) {
+      } else if (el.closest('[role="listbox"], [role="option"], [role="menu"], [role="menuitem"]') && !el.closest('[data-component="glass-quick-input-pick-list"]')) {
         kind = 1;
+      } else if (!el.closest(SIDEBAR_NAV_SEL)) {
+        kind = getPageAutoKindCached();
       }
     }
     ctxKindCache.set(el, kind);
     return kind;
   }
 
+  const EXPLICIT_DESC_SEL = '[data-component="add-plugin-description"], [data-component="add-plugin-subtitle"], .ui-plugin-detail-view__description, .ui-plugin-detail-view__component-description';
+
   function isPluginTitleElement(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (el.closest(EXPLICIT_DESC_SEL)) return false;
     if (el.closest('h1, h2, h3, h4, h5, h6, [role="heading"], header, nav')) return true;
     // Only check el itself (not ancestors) so a card wrapper like "plugin-name-desc" never skips its description.
     const cls = typeof el.className === 'string' ? el.className : '';
@@ -655,21 +741,36 @@
 
   const AUTO_PROSE_SKIP_RE = /^(https?:\/\/|\/[a-z0-9_:-]+|[A-Za-z]:\\|~\/|--?[a-z0-9-]+|v?\d+\.\d+|@[a-z0-9_-]+)/i;
   const WHITESPACE_RE = /\s/;
+  const MAX_AUTO_DESC_LEN = 1600;
 
   function looksLikePluginDescription(text, el, ctxKind) {
-    if (!text || text.length > 800) return false;
+    if (!text || text.length > MAX_AUTO_DESC_LEN) return false;
     if (CJK_CHAR_RE.test(text)) return false;
     // Skip URLs, file paths, slash commands, CLI flags, version strings, and pure identifiers
     if (AUTO_PROSE_SKIP_RE.test(text)) return false;
     if (/^[a-z0-9_.-]+$/i.test(text)) return false;
     const words = text.split(/\s+/).filter(Boolean);
-    const endsWithPunct = /[.!?:。！？：]$/.test(text);
-    const inCodeProse = ctxKind === 2 || isInlineCodeProse(el);
+    const endsWithPunct = /[.!?:。！？：…]$/.test(text);
+    const inExplicitDesc = Boolean(el && el.closest && el.closest(EXPLICIT_DESC_SEL));
+    const inCodeProse = ctxKind === 2 || inExplicitDesc || isInlineCodeProse(el);
+
+    if (ctxKind === 3) {
+      // Automations page: translate both card titles ("Find vulnerabilities") and descriptions,
+      // while skipping pure brand names / short single-word labels.
+      if (text.length < 8 || words.length < 2) return false;
+      let hasLowerWord = false;
+      for (let i = 0; i < words.length; i++) {
+        if (/^[a-z]/.test(words[i])) { hasLowerWord = true; break; }
+      }
+      if (!hasLowerWord && !endsWithPunct && words.length <= 3) return false;
+      const letters = (text.match(/[A-Za-z]/g) || []).length;
+      return letters >= 6 && letters / text.length >= 0.4;
+    }
 
     if (inCodeProse) {
       if (text.length < 6) return false;
       // Still skip short Title Case model/button labels inside empty state (e.g. "Grok 4.7", "Claude Sonnet")
-      if (!endsWithPunct && words.length <= 3 && text.length < 28) {
+      if (!inExplicitDesc && !endsWithPunct && words.length <= 3 && text.length < 28) {
         let capCount = 0;
         for (let i = 0; i < words.length; i++) {
           if (/^[A-Z0-9(]/.test(words[i])) capCount++;
@@ -681,9 +782,9 @@
     }
 
     if (text.length < 10) return false;
-    if (words.length < 3) return false;
-    // Skip Title Case proper-noun plugin/MCP/model names (e.g. "Claude Code", "Computer Use", "Atlassian Jira")
-    if (!endsWithPunct && words.length <= 5 && text.length < 52) {
+    if (words.length < 3 && !(endsWithPunct && words.length >= 2)) return false;
+    // Skip short Title Case proper-noun plugin/MCP/model names (e.g. "Claude Code", "Computer Use", "Atlassian Jira")
+    if (!endsWithPunct && words.length <= 3 && text.length < 36) {
       let capCount = 0;
       for (let i = 0; i < words.length; i++) {
         if (/^[A-Z(]/.test(words[i])) capCount++;
@@ -697,11 +798,11 @@
   function flushAutoBatch() {
     autoFlushTimer = null;
     if (pendingAutoTexts.size === 0) return;
-    const batch = Array.from(pendingAutoTexts).slice(0, 30);
+    const batch = Array.from(pendingAutoTexts).slice(0, 40);
     for (const item of batch) pendingAutoTexts.delete(item);
     console.debug('__CURSORZH_TX__' + JSON.stringify(batch));
     if (pendingAutoTexts.size > 0) {
-      autoFlushTimer = setTimeout(flushAutoBatch, 250);
+      autoFlushTimer = setTimeout(flushAutoBatch, 120);
     }
   }
 
@@ -803,6 +904,7 @@
         if (!k || !v) continue;
         const norm = normalizeKey(k);
         failedAutoUntil.delete(norm);
+        requestedAutoTexts.delete(norm);
         if (!autoCache.has(norm) && autoCache.size >= MAX_AUTO_REQUESTED) {
           const oldest = autoCache.keys().next().value;
           if (oldest !== undefined) autoCache.delete(oldest);
@@ -925,7 +1027,7 @@
   }
 
   const IDE_TAB_LABEL_ALLOW = new Set([
-    'New Agent', 'New Chat', 'Cursor Settings', 'Settings',
+    'New Agent', 'New Chat', 'Cursor Settings', 'Grok Build Settings', 'Settings',
     'Keyboard Shortcuts', 'Welcome', 'Release Notes', 'Browser'
   ]);
 
@@ -953,21 +1055,45 @@
     } catch (_) {}
   }
 
+  const HOVER_ACTION_ALLOW = new Set([
+    'Add to Chat', 'Edit', 'Quick Edit', 'Ask', 'Fix in Chat'
+  ]);
+
+  function translateHoverActionWidget(el) {
+    if (!el || el.nodeType !== 1) return;
+    try {
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let tn;
+      while ((tn = tw.nextNode())) {
+        const val = tn.nodeValue;
+        if (!val || lastProcessed.get(tn) === val) continue;
+        if (!HOVER_ACTION_ALLOW.has(val.trim())) continue;
+        const translated = translateString(val, false, false);
+        if (translated !== null && translated !== val) {
+          lastProcessed.set(tn, translated);
+          tn.nodeValue = translated;
+        }
+      }
+    } catch (_) {}
+  }
+
   function processTextNode(node, skipChecked) {
     if (!node || node.nodeType !== 3) return;
     const val = node.nodeValue;
-    if (!val || val.length > 640 || !ATTR_ASCII_RE.test(val)) return;
+    if (!val || val.length > MAX_AUTO_DESC_LEN || !ATTR_ASCII_RE.test(val)) return;
     if (lastProcessed.get(node) === val) return;
     const parent = node.parentElement;
 
-    const translated = translateString(val, false, false);
-    if (translated !== null && translated !== val) {
-      lastProcessed.set(node, translated);
-      node.nodeValue = translated;
-      if (!isAboutVersionAttached() && (isAboutBlank || translated.startsWith('版权所有 ©')) && (translated.startsWith('版本 ') || translated.startsWith('版权所有 ©'))) {
-        maybeInjectAboutZhVersion(node);
+    if (val.length <= 640) {
+      const translated = translateString(val, false, false);
+      if (translated !== null && translated !== val) {
+        lastProcessed.set(node, translated);
+        node.nodeValue = translated;
+        if (!isAboutVersionAttached() && (isAboutBlank || translated.startsWith('版权所有 ©')) && (translated.startsWith('版本 ') || translated.startsWith('版权所有 ©'))) {
+          maybeInjectAboutZhVersion(node);
+        }
+        return;
       }
-      return;
     }
 
     const trimmed = val.trim();
@@ -979,7 +1105,7 @@
       !AUTO_PROSE_SKIP_RE.test(trimmed)
     ) {
       const ctxKind = getPluginPageContextKind(parent, skipChecked);
-      if (ctxKind > 0 && !isPluginTitleElement(parent) && looksLikePluginDescription(trimmed, parent, ctxKind)) {
+      if (ctxKind > 0 && (ctxKind === 3 || !isPluginTitleElement(parent)) && looksLikePluginDescription(trimmed, parent, ctxKind)) {
         lastProcessed.set(node, val);
         scheduleAutoTranslate(node, val);
         return;
@@ -1000,12 +1126,17 @@
     if (!el.hasAttributes || !el.hasAttributes()) return;
     const isFormInput = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
     const attrsList = (includePlaceholders || isFormInput) ? ATTRS : COMMON_ATTRS;
-    let seen = attrCache.get(el);
+    let seen;
+    let seenLoaded = false;
     for (let i = 0; i < attrsList.length; i++) {
       const attr = attrsList[i];
       if (attr === 'placeholder' && !isFormInput) continue;
       const val = el.getAttribute(attr);
       if (!val || !ATTR_ASCII_RE.test(val)) continue;
+      if (!seenLoaded) {
+        seen = attrCache.get(el);
+        seenLoaded = true;
+      }
       if (seen && seen[attr] === val) continue;
       const translated = translateString(val, true, false);
       if (!seen) {
@@ -1220,18 +1351,38 @@
     if (!info || !translated) return false;
     const parts = splitTipTranslation(translated, info.pillTexts);
     if (parts) {
-      let allFit = true;
+      const assigned = new Array(info.slots.length).fill('');
+      let placedAny = false;
       for (let s = 0; s < parts.length; s++) {
-        if (parts[s] && info.slots[s].length === 0) {
-          allFit = false;
-          break;
+        const seg = parts[s] || '';
+        if (!seg) continue;
+        if (info.slots[s].length > 0) {
+          assigned[s] += seg;
+          placedAny = true;
+        } else {
+          // Edge pill (e.g. tip starts or ends with /cmd) has no Text node on this side:
+          // fold into nearest existing text slot so React's DOM structure stays untouched.
+          let targetIdx = -1;
+          for (let d = 1; d < info.slots.length; d++) {
+            if (s - d >= 0 && info.slots[s - d].length > 0) { targetIdx = s - d; break; }
+            if (s + d < info.slots.length && info.slots[s + d].length > 0) { targetIdx = s + d; break; }
+          }
+          if (targetIdx >= 0) {
+            const cleanSeg = seg.trim();
+            if (targetIdx < s) {
+              assigned[targetIdx] = (assigned[targetIdx].trim() + (assigned[targetIdx].trim() && cleanSeg ? ' ' : '') + cleanSeg).trim() + ' ';
+            } else {
+              assigned[targetIdx] = ' ' + (cleanSeg + (cleanSeg && assigned[targetIdx].trim() ? ' ' : '') + assigned[targetIdx].trim()).trim();
+            }
+            placedAny = true;
+          }
         }
       }
-      if (allFit) {
+      if (placedAny) {
         for (let s = 0; s < info.slots.length; s++) {
           const textNodes = info.slots[s];
           if (textNodes.length === 0) continue;
-          const part = parts[s] || '';
+          const part = assigned[s];
           lastProcessed.set(textNodes[0], part);
           textNodes[0].nodeValue = part;
           for (let k = 1; k < textNodes.length; k++) {
@@ -1243,8 +1394,8 @@
         return true;
       }
     }
-    // Safe fallback if a leading/trailing pill prevented placing a non-empty part,
-    // or if machine translation dropped a pill token: translate multi-word slots in-place.
+    // Safe fallback if machine translation dropped or altered a pill token:
+    // try per-slot translation first, otherwise place the full translation into the first non-empty text slot.
     if (info.pills.length > 0) {
       let anyChanged = false;
       for (let s = 0; s < info.slots.length; s++) {
@@ -1267,6 +1418,32 @@
         }
       }
       if (anyChanged) {
+        tipLastApplied.set(el, el.textContent || '');
+        return true;
+      }
+      // Last-resort fallback: place translated text into the first non-empty text slot and clear other text slots.
+      let firstSlot = -1;
+      for (let s = 0; s < info.slots.length; s++) {
+        if (info.slots[s].length > 0) { firstSlot = s; break; }
+      }
+      if (firstSlot >= 0) {
+        let stripped = translated;
+        for (let p = 0; p < info.pillTexts.length; p++) {
+          stripped = stripped.split(info.pillTexts[p]).join('');
+        }
+        stripped = stripped.replace(/\s{2,}/g, ' ').trim();
+        const out = (firstSlot > 0 ? ' ' : '') + (stripped || translated) + (firstSlot < info.slots.length - 1 ? ' ' : '');
+        for (let s = 0; s < info.slots.length; s++) {
+          const textNodes = info.slots[s];
+          if (textNodes.length === 0) continue;
+          const val = s === firstSlot ? out : '';
+          lastProcessed.set(textNodes[0], val);
+          textNodes[0].nodeValue = val;
+          for (let k = 1; k < textNodes.length; k++) {
+            lastProcessed.set(textNodes[k], '');
+            textNodes[k].nodeValue = '';
+          }
+        }
         tipLastApplied.set(el, el.textContent || '');
         return true;
       }
@@ -1353,14 +1530,22 @@
           processAttributes(root, true);
         } else if (rootSkip === 3) {
           translateAllowedIdeTabLabels(root, true);
+        } else if (rootSkip === 2 && root.querySelectorAll) {
+          const rCls = typeof root.className === 'string' ? root.className : '';
+          if (rCls && (rCls.includes('monaco-editor') || rCls.includes('xterm'))) {
+            const hw = root.querySelectorAll('.cursorHoverWidget, .cursor-debug-hint');
+            for (let hi = 0; hi < hw.length; hi++) translateHoverActionWidget(hw[hi]);
+          }
         }
         return;
       }
       processAttributes(root);
       inTipsRoot = trackRotatingTipsEl(root) || isInsideRotatingTips(root);
       if (inTipsRoot && tryTranslateRotatingTip(root, true)) return;
-      if (tryTranslateMnemonicLabel(root)) return;
-      tryTranslateConsecutiveTextRuns(root);
+      if (root.childNodes.length > 1) {
+        if (tryTranslateMnemonicLabel(root)) return;
+        tryTranslateConsecutiveTextRuns(root);
+      }
       // Fast path for leaf elements (>70% of React incremental mutations): avoid TreeWalker & closure allocation.
       if (root.childElementCount === 0) {
         const fc = root.firstChild;
@@ -1392,6 +1577,12 @@
                 processAttributes(n, true);
               } else if (skipKind === 3) {
                 translateAllowedIdeTabLabels(n, true);
+              } else if (skipKind === 2 && n.querySelectorAll) {
+                const nCls = typeof n.className === 'string' ? n.className : '';
+                if (nCls && (nCls.includes('monaco-editor') || nCls.includes('xterm'))) {
+                  const hw = n.querySelectorAll('.cursorHoverWidget, .cursor-debug-hint');
+                  for (let hi = 0; hi < hw.length; hi++) translateHoverActionWidget(hw[hi]);
+                }
               }
               return NodeFilter.FILTER_REJECT;
             }
@@ -1401,10 +1592,12 @@
                 return NodeFilter.FILTER_REJECT;
               }
             }
-            if (tryTranslateMnemonicLabel(n)) {
-              return NodeFilter.FILTER_REJECT;
+            if (n.childNodes.length > 1) {
+              if (tryTranslateMnemonicLabel(n)) {
+                return NodeFilter.FILTER_REJECT;
+              }
+              tryTranslateConsecutiveTextRuns(n);
             }
-            tryTranslateConsecutiveTextRuns(n);
           }
           return NodeFilter.FILTER_ACCEPT;
         }
@@ -1466,7 +1659,16 @@
     if (pendingNodes.size === 0) return;
     const snapshot = new Set(pendingNodes);
     pendingNodes.clear();
-    const dedup = snapshot.size > 1;
+    let hasElement = false;
+    if (snapshot.size > 1) {
+      for (const n of snapshot) {
+        if (n && n.nodeType === 1) {
+          hasElement = true;
+          break;
+        }
+      }
+    }
+    const dedup = hasElement;
     let processed = 0;
     const iter = snapshot.values();
     let step;
@@ -1502,7 +1704,7 @@
     scheduleFlush();
   }
 
-  const HOT_ATTR_SKIP_SEL = '.monaco-editor, .monaco-hover, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget, .xterm, .xterm-screen, [data-message-kind="assistant"], [data-message-content], [data-diff-line], .diff-line-content, [data-component="file-tab-markdown-preview"], [data-cursorzh-skip]';
+  const HOT_ATTR_SKIP_SEL = '.monaco-editor, .monaco-editor-hover, .suggest-widget, .suggest-details, .parameter-hints-widget, .xterm, [data-message-kind="assistant"], [data-message-content], [data-diff-line], .diff-line-content, [data-component="file-tab-markdown-preview"], [data-cursorzh-skip]';
 
   const hardSkipEls = new WeakSet();
   const attrSkipEls = new WeakSet();
@@ -1518,13 +1720,13 @@
     if (SKIP_TAGS.has(el.tagName)) return 2;
     if (el.isContentEditable) return 1;
     const cls = typeof el.className === 'string' ? el.className : '';
-    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm'))) {
+    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm') || cls.includes('monaco-editor'))) {
       hardSkipEls.add(el);
       return 2;
     }
-    if (skipSelector) {
+    if (selfSkipSelector) {
       try {
-        if (el.matches(skipSelector)) {
+        if (el.matches(selfSkipSelector)) {
           if (mode === 'ide' && el.classList && el.classList.contains('tab-label')) return 3;
           hardSkipEls.add(el);
           return 2;
@@ -1544,7 +1746,7 @@
       return 2;
     }
     const cls = typeof el.className === 'string' ? el.className : '';
-    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm'))) {
+    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm') || cls.includes('monaco-editor'))) {
       hardSkipEls.add(el);
       return 2;
     }
@@ -1571,7 +1773,7 @@
       return true;
     }
     const cls = typeof el.className === 'string' ? el.className : '';
-    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm'))) {
+    if (cls && (cls.includes('view-line') || cls.includes('mtk') || cls.includes('xterm') || cls.includes('monaco-editor'))) {
       attrSkipEls.add(el);
       return true;
     }
@@ -1594,7 +1796,7 @@
       const m = mutations[i];
       if (m.type === 'characterData') {
         const val = m.target && m.target.nodeValue;
-        if (!val || val.length > 640 || !ATTR_ASCII_RE.test(val)) continue;
+        if (!val || val.length > MAX_AUTO_DESC_LEN || !ATTR_ASCII_RE.test(val)) continue;
         if (lastProcessed.get(m.target) === val) continue;
         const parent = m.target.parentElement;
         let kind;
@@ -1607,6 +1809,12 @@
         }
         if (kind === 0 || (kind === 3 && IDE_TAB_LABEL_ALLOW.has(val.trim()))) {
           enqueue(m.target);
+        } else if (kind === 2 && parent && parent.tagName === 'SPAN' && HOVER_ACTION_ALLOW.has(val.trim())) {
+          const gp = parent.parentElement;
+          const gpCls = gp && typeof gp.className === 'string' ? gp.className : '';
+          if (gpCls && (gpCls.includes('hoverButton') || gpCls.includes('terminalButton'))) {
+            translateHoverActionWidget(parent);
+          }
         }
       } else if (m.type === 'attributes') {
         const target = m.target;
@@ -1644,6 +1852,25 @@
             }
           } else if (targetKind === 3) {
             translateAllowedIdeTabLabels(m.target, true);
+          } else if (targetKind === 2) {
+            // Translate Cursor's floating "Add to Chat" action widget inside .monaco-editor / .xterm
+            // without descending into editor code lines or terminal cells.
+            const tTag = m.target.tagName;
+            if (tTag === 'SPAN' && m.target.parentElement) {
+              const pCls = typeof m.target.parentElement.className === 'string' ? m.target.parentElement.className : '';
+              if (pCls && (pCls.includes('hoverButton') || pCls.includes('terminalButton'))) {
+                translateHoverActionWidget(m.target);
+              }
+            } else {
+              for (let k = 0; k < m.addedNodes.length; k++) {
+                const an = m.addedNodes[k];
+                if (!an || an.nodeType !== 1) continue;
+                const aCls = typeof an.className === 'string' ? an.className : '';
+                if (aCls && (aCls.includes('cursorHoverWidget') || aCls.includes('cursor-debug-hint') || aCls.includes('blocks-overlay') || aCls.includes('contentWidgets') || aCls.includes('overlayWidgets'))) {
+                  translateHoverActionWidget(an);
+                }
+              }
+            }
           }
           continue;
         }
